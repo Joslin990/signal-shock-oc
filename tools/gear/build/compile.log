@@ -1,0 +1,194 @@
+StudioMDL.exe (Dec  3 2026) - Garry's Mod Edition
+Adding filesystem addon 'c:\program files (x86)\steam\steamapps\common\garrysmod\garrysmod\addons\custom_kestrel'
+Adding filesystem addon 'c:\program files (x86)\steam\steamapps\common\garrysmod\garrysmod\addons\krimson'
+Adding filesystem addon 'c:\program files (x86)\steam\steamapps\common\garrysmod\garrysmod\addons\redwolf'
+Adding filesystem addon 'c:\program files (x86)\steam\steamapps\common\garrysmod\garrysmod\addons\signal_shock'
+Adding filesystem addon 'c:\program files (x86)\steam\steamapps\common\garrysmod\garrysmod\addons\ss_showcase'
+qdir:    "d:\signal shock oc\tools\gear\build\"
+gamedir: "C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\"
+g_path:  "D:\signal shock oc\tools\gear\build\gear.qc"
+Building binary model files...
+Working on "gear.qc"
+SMD MODEL belt.smd
+SMD MODEL vest.smd
+SMD MODEL holster.smd
+SMD MODEL thighpouch.smd
+SMD MODEL backpack.smd
+SMD MODEL backpack_assault.smd
+SMD MODEL patch.smd
+SMD MODEL wristpad.smd
+SMD MODEL wristpad_arc.smd
+SMD MODEL cap.smd
+SMD MODEL beret.smd
+SMD MODEL kamastraps.smd
+Marking bone ss_gren_vest_R as a jiggle bone
+Marking bone ss_gren_vest_L as a jiggle bone
+Marking bone ss_gren_ruck_R as a jiggle bone
+Marking bone ss_gren_ruck_L as a jiggle bone
+Marking bone ss_gren_assault_R as a jiggle bone
+Marking bone ss_gren_assault_L as a jiggle bone
+SMD MODEL skeleton.smd
+Processing LOD for material: gear_ocp_molle
+Processing LOD for material: gear_webbing
+Processing LOD for material: gear_hardware
+Processing LOD for material: gear_ocp
+Processing LOD for material: gear_ocp_molle_worn
+Processing LOD for material: gear_webbing_worn
+Processing LOD for material: gear_thermal
+Processing LOD for material: gear_thermal_band
+Processing LOD for material: gear_hardware_worn
+Processing LOD for material: gear_thermal_panel
+Processing LOD for material: gear_ocp_worn
+Processing LOD for material: gear_tape_rascal
+Processing LOD for material: gear_tape_gar
+Processing LOD for material: gear_webbing
+Processing LOD for material: gear_hardware
+Processing LOD for material: gear_ocp
+Processing LOD for material: gear_webbing
+Processing LOD for material: gear_hardware
+Processing LOD for material: gear_ocp
+Processing LOD for material: gear_ocp_molle_worn
+Processing LOD for material: gear_webbing_worn
+Processing LOD for material: gear_thermal
+Processing LOD for material: gear_thermal_band
+Processing LOD for material: gear_hardware_worn
+Processing LOD for material: gear_thermal_panel
+Processing LOD for material: gear_ocp_worn
+Processing LOD for material: gear_decal_republic
+Processing LOD for material: gear_patch_twd
+Processing LOD for material: gear_ocp_molle_worn
+Processing LOD for material: gear_webbing_worn
+Processing LOD for material: gear_thermal
+Processing LOD for material: gear_thermal_band
+Processing LOD for material: gear_hardware_worn
+Processing LOD for material: gear_thermal_panel
+Processing LOD for material: gear_ocp_worn
+Processing LOD for material: gear_decal_republic
+Processing LOD for material: gear_patch_twd
+Processing LOD for material: gear_patch_airborne
+Processing LOD for material: gear_decal_coruscant
+Processing LOD for material: gear_webbing
+Processing LOD for material: gear_hardware
+Processing LOD for material: gear_hardware_worn
+Processing LOD for material: gear_wrist_screen
+Processing LOD for material: gear_webbing
+Processing LOD for material: gear_hardware
+Processing LOD for material: gear_hardware_worn
+Processing LOD for material: gear_wrist_screen
+Processing LOD for material: gear_cap
+Processing LOD for material: gear_cap_emblem
+Processing LOD for material: gear_cap_tape
+Processing LOD for material: gear_beret
+Processing LOD for material: gear_beret_band
+Processing LOD for material: gear_flash
+Processing LOD for material: gear_pin
+Processing LOD for material: gear_webbing
+Processing LOD for material: gear_hardware
+Processing LOD for material: gear_red_paint
+---------------------
+writing C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\models/signalshock/signalshock_gear.mdl:
+bones         7380 bytes (20)
+animations     132 bytes (1 anims) (1 frames) [0:00]
+sequences      296 bytes (1 seq) 
+ik/pose       3252 bytes
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+eyeballs         0 bytes (0 eyeballs)
+flexes           0 bytes (0 flexes)
+textures      1908 bytes
+keyvalues        0 bytes
+bone transforms     2784 bytes
+bone flex driver       0 bytes
+collision        0 bytes
+total        23464
+---------------------
+writing C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\models/signalshock/signalshock_gear.vvd:
+vertices    274272 bytes (5714 vertices)
+vertices    885696 bytes (18452 vertices)
+vertices    165888 bytes (3456 vertices)
+vertices     86112 bytes (1794 vertices)
+vertices   1356672 bytes (28264 vertices)
+vertices    916128 bytes (19086 vertices)
+vertices     30240 bytes (630 vertices)
+vertices    194832 bytes (4059 vertices)
+vertices    194832 bytes (4059 vertices)
+vertices    343584 bytes (7158 vertices)
+vertices    302208 bytes (6296 vertices)
+vertices    108864 bytes (2268 vertices)
+tangents     91424 bytes (5714 vertices)
+tangents    295232 bytes (18452 vertices)
+tangents     55296 bytes (3456 vertices)
+tangents     28704 bytes (1794 vertices)
+tangents    452224 bytes (28264 vertices)
+tangents    305376 bytes (19086 vertices)
+tangents     10080 bytes (630 vertices)
+tangents     64944 bytes (4059 vertices)
+tangents     64944 bytes (4059 vertices)
+tangents    114528 bytes (7158 vertices)
+tangents    100736 bytes (6296 vertices)
+tangents     36288 bytes (2268 vertices)
+total      6479168 bytes
+---------------------
+Generating optimized mesh "C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\models/signalshock/signalshock_gear.dx80.vtx":
+body parts:        72 bytes
+models:           420 bytes
+model LODs:       252 bytes
+meshes:           513 bytes
+strip groups:    1425 bytes
+strips:          1539 bytes
+verts:         911124 bytes
+indices:       939924 bytes
+bone changes:     792 bytes
+everything:   1855845 bytes
+---------------------
+Generating optimized mesh "C:\Program Files (x86)\Steam\steamapps\common\GarrysMod\garrysmod\models/signalshock/signalshock_gear.dx90.vtx":
+body parts:        72 bytes
+models:           420 bytes
+model LODs:       252 bytes
+meshes:           513 bytes
+strip groups:    1425 bytes
+strips:          1539 bytes
+verts:         911124 bytes
+indices:       939924 bytes
+bone changes:     792 bytes
+everything:   1855845 bytes
+
+Completed "gear.qc"

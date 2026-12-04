@@ -1,0 +1,600 @@
+"""Tactical gear for the Signal Shock playermodel, built procedurally and fitted to the body.
+
+Pieces (one bodygroup each): battle belt + pouches, plate carrier + mag/admin pouches, right drop-leg holster,
+left thigh pouch, backpack + straps. Each is rigged to the playermodel's own skeleton (weights copied from the
+nearest body vertex; pouches/holster/backpack rigid at their attach point) so the compiled model can be
+bonemerged onto the player (see addon/lua/autorun/client/signalshock_gear.lua).
+
+Outputs: tools/gear/build/*.smd + gear.qc, textures/gear/*.png (tiling), compiled into
+addon/models/signalshock/signalshock_gear.* and addon/materials/signalshock/gear/*.
+usage: python tools/gear/build_gear.py [--no-compile]
+"""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(HERE.parent))
+import mdlmesh  # noqa: E402
+import mdlskel  # noqa: E402
+import raster  # noqa: E402
+
+MDL = ROOT / "addon/models/signalshock/signalshock.mdl"
+BACKUP_VVD = ROOT / "_backup_model/signalshock.vvd"
+BUILD = HERE / "build"
+GMOD = Path(r"C:\Program Files (x86)\Steam\steamapps\common\GarrysMod")
+TORSO_C = np.array([0.0, -1.2])          # torso axis (x, y); the model faces -y, its right side is -x
+
+# texture tiling (model units per texture repeat)
+TILE_CAMO, TILE_MOLLE, TILE_WEB = 8.0, 6.0, 4.0
+
+
+# ======================================================================= body sampling
+class Body:
+    def __init__(self):
+        M = mdlmesh.load(MDL)
+        self.tris = np.concatenate([M["armor"]["pos"], M["suit"]["pos"]]).astype(np.float64)
+        self.cent = self.tris.mean(1)
+        self.bones = mdlskel.bones(MDL)
+        self.bone_index = {b["name"]: i for i, b in enumerate(self.bones)}
+        pos, w, b, nb = mdlskel.vertex_weights(MDL.with_suffix(".vvd"))
+        self.vpos, self.vw, self.vb, self.vnb = pos.astype(np.float64), w, b, nb
+
+    def radial(self, origin, axis, d0, h0, h1, sel, nth=360, nh=200):
+        """Outer surface distance R(theta, h) around an axis. theta=0 along d0, positive toward axis x d0."""
+        axis = np.asarray(axis, float); axis /= np.linalg.norm(axis)
+        d0 = np.asarray(d0, float); d0 = d0 - axis * (d0 @ axis); d0 /= np.linalg.norm(d0)
+        d1 = np.cross(axis, d0)
+        T = self.tris[sel] - origin
+        h = T @ axis
+        th = np.arctan2(T @ d1, T @ d0)
+        r = np.linalg.norm(T - h[..., None] * axis, axis=-1)
+        wrap = (th.max(1) - th.min(1)) > np.pi
+        th = np.where(wrap[:, None] & (th < 0), th + 2 * np.pi, th)
+        zb = None; img = None
+        for shift in (0.0, -2 * np.pi):
+            xy = np.stack([(th + shift + np.pi) / (2 * np.pi) * nth, (h1 - h) / (h1 - h0) * nh], -1)
+            img, _, zb = raster.rasterize(xy, (-r).astype(np.float32), np.zeros(T.shape[:2] + (1,), np.float32), nth, nh, zb, img)
+        R = -zb
+        R[~np.isfinite(R)] = np.nan
+        return RadialMap(R, origin, axis, d0, d1, h0, h1)
+
+    def weights_near(self, pts, allowed):
+        """Weights of the nearest body vertex whose dominant bone is in `allowed` (names)."""
+        ids = [self.bone_index[n] for n in allowed]
+        ok = np.isin(self.vb[:, 0], ids) & (self.vw[:, 0] > 0.3)
+        vp, vw, vb = self.vpos[ok], self.vw[ok], self.vb[ok]
+        out_w = np.zeros((len(pts), 3), np.float32); out_b = np.zeros((len(pts), 3), int)
+        for i in range(0, len(pts), 400):
+            p = pts[i:i + 400]
+            d = ((p[:, None, :] - vp[None]) ** 2).sum(-1)
+            j = d.argmin(1)
+            out_w[i:i + 400], out_b[i:i + 400] = vw[j], vb[j]
+        # keep only allowed bones in the blend
+        okb = np.isin(out_b, ids)
+        out_w = np.where(okb, out_w, 0)
+        out_w /= np.maximum(out_w.sum(1, keepdims=True), 1e-6)
+        return out_w, out_b
+
+
+class RadialMap:
+    def __init__(self, R, origin, axis, d0, d1, h0, h1):
+        self.R, self.o, self.a, self.d0, self.d1, self.h0, self.h1 = R, np.asarray(origin, float), axis, d0, d1, h0, h1
+        self.nh, self.nth = R.shape
+        # fill holes along theta then h (gaps in the mesh) by interpolation
+        F = R.copy()
+        for row in F:
+            good = np.isfinite(row)
+            if good.sum() > 2:
+                idx = np.arange(len(row))
+                row[~good] = np.interp(idx[~good], np.concatenate([idx[good] - len(row), idx[good], idx[good] + len(row)]),
+                                       np.tile(row[good], 3))
+        for col in F.T:
+            good = np.isfinite(col)
+            if good.sum() > 2:
+                idx = np.arange(len(col))
+                col[~good] = np.interp(idx[~good], idx[good], col[good])
+        self.F = F
+
+    def smoothed(self, sigma):
+        if not sigma:
+            return self.F
+        cache = self.__dict__.setdefault("_sm", {})
+        if sigma not in cache:
+            k = np.arange(-int(3 * sigma) - 1, int(3 * sigma) + 2)
+            g = np.exp(-0.5 * (k / sigma) ** 2); g /= g.sum()
+            F = sum(w * np.roll(self.F, int(o), axis=1) for o, w in zip(k, g))          # theta wraps
+            P = np.pad(F, ((len(k) // 2, len(k) // 2), (0, 0)), mode="edge")
+            F = sum(w * P[i:i + F.shape[0]] for i, w in enumerate(g))
+            cache[sigma] = F
+        return cache[sigma]
+
+    def r(self, th, h, smooth=0):
+        th = np.asarray(th, float); h = np.asarray(h, float)
+        x = (np.mod(th + np.pi, 2 * np.pi)) / (2 * np.pi) * self.nth - 0.5
+        y = (self.h1 - h) / (self.h1 - self.h0) * self.nh - 0.5
+        F = self.smoothed(smooth)
+        x0 = np.floor(x).astype(int); y0 = np.clip(np.floor(y).astype(int), 0, self.nh - 2)
+        ax = x - x0; ay = np.clip(y - y0, 0, 1)
+        x0m, x1m = x0 % self.nth, (x0 + 1) % self.nth
+        v = (F[y0, x0m] * (1 - ax) * (1 - ay) + F[y0, x1m] * ax * (1 - ay) + F[y0 + 1, x0m] * (1 - ax) * ay + F[y0 + 1, x1m] * ax * ay)
+        return v
+
+    def point(self, th, h, off=0.0, smooth=0):
+        th = np.asarray(th, float); h = np.asarray(h, float)
+        rr = self.r(th, h, smooth) + off
+        d = np.cos(th)[..., None] * self.d0 + np.sin(th)[..., None] * self.d1
+        return self.o + h[..., None] * self.a + rr[..., None] * d
+
+
+# ======================================================================= mesh building
+class Mesh:
+    def __init__(self):
+        self.P, self.N, self.UV, self.tris, self.mats = [], [], [], [], []
+        self.n = 0
+
+    def add(self, P, N, UV, faces, mat):
+        P = np.asarray(P, float).reshape(-1, 3); N = np.asarray(N, float).reshape(-1, 3); UV = np.asarray(UV, float).reshape(-1, 2)
+        self.P.append(P); self.N.append(N); self.UV.append(UV)
+        self.tris.append(np.asarray(faces, int).reshape(-1, 3) + self.n); self.mats += [mat] * len(faces)
+        self.n += len(P)
+
+    def arrays(self):
+        return np.concatenate(self.P), np.concatenate(self.N), np.concatenate(self.UV), np.concatenate(self.tris), self.mats
+
+
+def grid_faces(nu, nv, flip=False):
+    i, j = np.meshgrid(np.arange(nu - 1), np.arange(nv - 1), indexing="ij")
+    a = (i * nv + j).ravel(); b = ((i + 1) * nv + j).ravel(); c = ((i + 1) * nv + j + 1).ravel(); d = (i * nv + j + 1).ravel()
+    f = np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
+    return f[:, ::-1] if flip else f
+
+
+def grid_normals(G):
+    du = np.gradient(G, axis=0); dv = np.gradient(G, axis=1)
+    n = np.cross(du, dv)
+    return n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+
+
+def arclen_uv(G, tile_u, tile_v):
+    du = np.linalg.norm(np.diff(G, axis=0), axis=-1); dv = np.linalg.norm(np.diff(G, axis=1), axis=-1)
+    u = np.concatenate([np.zeros((1, G.shape[1])), np.cumsum(du, 0)], 0)
+    v = np.concatenate([np.zeros((G.shape[0], 1)), np.cumsum(dv, 1)], 1)
+    return np.stack([u / tile_u, v / tile_v], -1)
+
+
+def slab(mesh, G, outward, thick, mat_face, mat_rim, tile=(TILE_MOLLE, TILE_MOLLE)):
+    """Closed padded panel from an outer surface grid G (nu, nv, 3). `outward` = the side G's normals should face."""
+    nu, nv, _ = G.shape
+    N = grid_normals(G)
+    if (N.reshape(-1, 3) @ outward).mean() < 0:
+        N = -N; flip = True
+    else:
+        flip = False
+    UV = arclen_uv(G, *tile)
+    mesh.add(G, N, UV, grid_faces(nu, nv, flip), mat_face)
+    I = G - N * thick
+    mesh.add(I, -N, UV, grid_faces(nu, nv, not flip), mat_rim)
+    # rim around the boundary
+    ring = [(i, 0) for i in range(nu)] + [(nu - 1, j) for j in range(1, nv)] + [(i, nv - 1) for i in range(nu - 2, -1, -1)] + [(0, j) for j in range(nv - 2, 0, -1)]
+    o = np.array([G[i, j] for i, j in ring]); n_in = np.array([I[i, j] for i, j in ring])
+    k = len(ring)
+    R = np.stack([o, n_in], 1)                      # (k, 2, 3)
+    R = np.concatenate([R, R[:1]], 0)
+    c = G.reshape(-1, 3).mean(0)
+    rn = R[:, 0] - c; rn -= (rn @ outward)[:, None] * outward; rn /= np.maximum(np.linalg.norm(rn, axis=1, keepdims=True), 1e-9)
+    Nr = np.repeat(rn[:, None], 2, 1)
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(R[:, 0], axis=0), axis=1))])
+    UVr = np.stack([np.repeat(s[:, None] / TILE_WEB, 2, 1), np.tile([0.0, 0.25], (k + 1, 1))], -1)
+    f = grid_faces(k + 1, 2, flip)
+    # pick winding so the rim faces outward
+    tri = R.reshape(-1, 3)[f[0]]
+    if np.cross(tri[1] - tri[0], tri[2] - tri[0]) @ Nr.reshape(-1, 3)[f[0][0]] < 0:
+        f = f[:, ::-1]
+    mesh.add(R, Nr, UVr, f, mat_rim)
+
+
+def rounded_box(mesh, center, axes, half, r, mat, n=7, tile=TILE_CAMO, uv_off=(0, 0)):
+    """axes: (3,3) rows = local x (width), y (depth, outward), z (height) unit vectors."""
+    center = np.asarray(center, float); axes = np.asarray(axes, float); half = np.asarray(half, float)
+    r = min(r, *(half * 0.95))
+    inner = half - r
+    t = np.linspace(-1, 1, n)
+    for ax in range(3):
+        for sgn in (-1, 1):
+            u_ax, v_ax = [k for k in range(3) if k != ax]
+            U, V = np.meshgrid(t, t, indexing="ij")
+            s = np.zeros((n, n, 3)); s[..., ax] = sgn; s[..., u_ax] = U; s[..., v_ax] = V
+            c = s * half
+            ii = np.clip(c, -inner, inner)
+            d = c - ii
+            ln = np.linalg.norm(d, axis=-1, keepdims=True)
+            face_n = np.zeros(3); face_n[ax] = sgn
+            nl = np.where(ln > 1e-9, d / np.maximum(ln, 1e-9), face_n)
+            pl = ii + nl * r
+            P = center + pl @ axes; Nw = nl @ axes
+            uvp = np.stack([pl[..., u_ax], pl[..., v_ax]], -1) / tile + np.asarray(uv_off) + ax * 0.31
+            f = grid_faces(n, n, flip=(sgn < 0) ^ (ax == 1))
+            tri = P.reshape(-1, 3)[f[0]]
+            if np.cross(tri[1] - tri[0], tri[2] - tri[0]) @ Nw.reshape(-1, 3)[f[0][0]] < 0:
+                f = f[:, ::-1]
+            mesh.add(P, Nw, uvp, f, mat)
+
+
+def ribbon(mesh, path, nrm, width, thick, mat, tile=TILE_WEB):
+    """Strap along path (k,3); nrm (k,3) = outward surface normal along it."""
+    path = np.asarray(path, float); nrm = np.asarray(nrm, float)
+    tg = np.gradient(path, axis=0); tg /= np.maximum(np.linalg.norm(tg, axis=1, keepdims=True), 1e-9)
+    nrm = nrm - (nrm * tg).sum(1, keepdims=True) * tg; nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+    side = np.cross(tg, nrm) * (width / 2)
+    out = path + nrm * thick
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]) / tile
+    k = len(path)
+    for (a, b, na, va, vb) in ((out - side, out + side, nrm, 0.0, 1.0),          # top face
+                               (path + side, path - side, -nrm, 1.0, 0.0),       # bottom
+                               (out + side, path + side, side, 0.0, 0.12),       # edges
+                               (path - side, out - side, -side, 0.88, 1.0)):
+        G = np.stack([a, b], 1)
+        nn = np.repeat((na / np.maximum(np.linalg.norm(na, axis=1, keepdims=True), 1e-9))[:, None], 2, 1)
+        uv = np.stack([np.repeat(s[:, None], 2, 1), np.tile([va, vb], (k, 1))], -1)
+        f = grid_faces(k, 2)
+        tri = G.reshape(-1, 3)[f[0]]
+        if np.cross(tri[1] - tri[0], tri[2] - tri[0]) @ nn.reshape(-1, 3)[f[0][0]] < 0:
+            f = f[:, ::-1]
+        mesh.add(G, nn, uv, f, mat)
+
+
+def frame_at(point, normal, up=(0, 0, 1)):
+    """(3,3) axes rows: x along surface (horizontal), y = outward normal, z = up along surface."""
+    n = np.asarray(normal, float); n /= np.linalg.norm(n)
+    z = np.asarray(up, float) - n * (n @ up); z /= np.linalg.norm(z)
+    x = np.cross(z, n)
+    return np.stack([x, n, z])
+
+
+def pouch(mesh, base, normal, w, h, d, flap=True, up=(0, 0, 1), tilt=0.0):
+    """A soft pouch sitting on a surface at `base` (centre of its back face)."""
+    A = frame_at(base, normal, up)
+    if tilt:
+        c, s = np.cos(tilt), np.sin(tilt)
+        A = np.stack([A[0] * c + A[2] * s, A[1], -A[0] * s + A[2] * c])
+    ctr = base + A[1] * (d / 2)
+    rounded_box(mesh, ctr, A, (w / 2, d / 2, h / 2), min(0.35, d * 0.35), "gear_camo")
+    if flap:
+        fh = h * 0.32
+        rounded_box(mesh, ctr + A[2] * (h / 2 - fh / 2 + 0.05) + A[1] * 0.06, A, (w / 2 + 0.06, d / 2 + 0.04, fh / 2), 0.18, "gear_camo", n=5, uv_off=(0.4, 0.2))
+        tab = ctr + A[2] * (h / 2 - fh - 0.05) + A[1] * (d / 2 + 0.08)
+        rounded_box(mesh, tab, A, (w * 0.14, 0.06, 0.3), 0.04, "gear_hardware", n=3)
+    return A
+
+
+# ======================================================================= pieces
+def build_belt(body):
+    m = Mesh()
+    # the old belt's outline (from the original model) defines the ring; the waist has no surface now
+    M0 = mdlmesh.load(MDL)                    # current (belt collapsed): use the backup VVD geometry instead
+    import struct
+    vb = BACKUP_VVD.read_bytes()
+    vs, ts = struct.unpack_from("<ii", vb, 56)
+    V0 = np.frombuffer(vb, np.float32, (ts - vs) // 4, vs).reshape(-1, 12)[:, 4:7].astype(np.float64)
+    sel = (V0[:, 2] > 44.0) & (V0[:, 2] < 49.5) & (np.abs(V0[:, 0]) < 7.3)
+    q = V0[sel] - [TORSO_C[0], TORSO_C[1], 0]
+    th = np.arctan2(q[:, 0], -q[:, 1]); r = np.hypot(q[:, 0], q[:, 1])
+    nb = 72
+    bins = ((th + np.pi) / (2 * np.pi) * nb).astype(int) % nb
+    prof = np.array([np.percentile(r[bins == k], 92) if (bins == k).sum() > 3 else np.nan for k in range(nb)])
+    good = np.isfinite(prof); idx = np.arange(nb)
+    prof = np.interp(idx, np.concatenate([idx[good] - nb, idx[good], idx[good] + nb]), np.tile(prof[good], 3))
+    prof = np.convolve(np.tile(prof, 3), np.ones(5) / 5, "same")[nb:2 * nb]
+
+    def ring_r(theta):
+        x = (np.mod(theta + np.pi, 2 * np.pi)) / (2 * np.pi) * nb - 0.5
+        x0 = np.floor(x).astype(int)
+        a = x - x0
+        return prof[x0 % nb] * (1 - a) + prof[(x0 + 1) % nb] * a
+
+    def ring_pt(theta, z, off):
+        rr = ring_r(theta) + off
+        return np.stack([TORSO_C[0] + rr * np.sin(theta), TORSO_C[1] - rr * np.cos(theta), np.broadcast_to(z, np.shape(theta))], -1)
+
+    def ring_n(theta):
+        return np.stack([np.sin(theta), -np.cos(theta), np.zeros_like(theta)], -1)
+
+    th = np.linspace(-np.pi, np.pi, 97)
+    zs = np.linspace(44.3, 49.6, 7)
+    TH, Z = np.meshgrid(th, zs, indexing="ij")
+    G = ring_pt(TH, Z, 0.35)
+    # padded battle belt: outer molle face + inner + top/bottom edges (closed ring, so no side rims)
+    N = ring_n(TH)
+    UV = arclen_uv(G, TILE_MOLLE, TILE_MOLLE)
+    m.add(G, N, UV, grid_faces(*TH.shape, flip=False), "gear_molle")
+    Gi = ring_pt(TH, Z, -0.05)
+    m.add(Gi, -N, UV, grid_faces(*TH.shape, flip=True), "gear_webbing")
+    for zi, sgn in ((0, -1), (-1, 1)):
+        E = np.stack([G[:, zi], Gi[:, zi]], 1)
+        En = np.zeros_like(E); En[..., 2] = sgn
+        s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(E[:, 0], axis=0), axis=1))]) / TILE_WEB
+        uv = np.stack([np.repeat(s[:, None], 2, 1), np.tile([0, 0.2], (len(th), 1))], -1)
+        f = grid_faces(len(th), 2)
+        tri = E.reshape(-1, 3)[f[0]]
+        if np.cross(tri[1] - tri[0], tri[2] - tri[0])[2] * sgn < 0:
+            f = f[:, ::-1]
+        m.add(E, En, uv, f, "gear_webbing")
+    # rigger's belt (webbing) around the middle, proud of the pad
+    path = ring_pt(th, np.full_like(th, 46.95), 0.36)
+    ribbon(m, path, ring_n(th), 1.5, 0.14, "gear_webbing")
+    # cobra-style buckle, front centre
+    front = ring_pt(np.array(0.0), np.array(46.95), 0.52); fn = ring_n(np.array(0.0))
+    A = frame_at(front, fn)
+    rounded_box(m, front + A[1] * 0.2, A, (1.25, 0.2, 0.85), 0.12, "gear_hardware", n=5)
+    rounded_box(m, front + A[1] * 0.42, A, (0.55, 0.08, 0.55), 0.06, "gear_hardware", n=3)
+
+    rigid = []
+    def add_pouch(theta, z, w, h, d, flap=True):
+        b = ring_pt(np.array(theta), np.array(z), 0.36)
+        n0 = len(np.concatenate(m.P)) if m.P else 0
+        pouch(m, b, ring_n(np.array(theta)), w, h, d, flap)
+        rigid.append((n0, m.n, b))
+    for s in (-1, 1):
+        add_pouch(s * 0.62, 46.3, 2.5, 3.4, 1.15)        # mag pouches either side of the buckle
+        add_pouch(s * 1.32, 46.2, 2.5, 3.0, 1.5)         # utility pouches on the hips
+        add_pouch(s * 2.25, 46.4, 2.1, 2.5, 1.2)         # small pouches toward the back
+    return m, rigid, ["ValveBiped.Bip01_Pelvis", "ValveBiped.Bip01_Spine", "ValveBiped.Bip01_Spine1"]
+
+
+def build_vest(body):
+    m = Mesh()
+    tor = (np.abs(body.cent[:, 0]) < 8.0) & (body.cent[:, 2] > 43) & (body.cent[:, 2] < 63)
+    T = body.radial((TORSO_C[0], TORSO_C[1], 0), (0, 0, 1), (0, -1, 0), 43, 63, tor)
+    off = 0.45
+
+    def panel(theta_c, half_w_fn, z0, z1, nu=17, nv=15):
+        """Panel on the torso: theta-width varies with z (taper at the top)."""
+        vs = np.linspace(0, 1, nv); us = np.linspace(-1, 1, nu)
+        G = np.zeros((nu, nv, 3))
+        for j, v in enumerate(vs):
+            z = z0 + (z1 - z0) * v
+            hw = half_w_fn(v)
+            G[:, j] = T.point(theta_c + us * hw, np.full(nu, z), off, smooth=2)
+        return G
+
+    # front plate bag: wide, top corners tapering in to the shoulder straps
+    fw = lambda v: 0.95 if v < 0.62 else 0.95 - (v - 0.62) / 0.38 * 0.42
+    Gf = panel(0.0, fw, 49.9, 58.9)
+    slab(m, Gf, np.array([0, -1.0, 0]), 0.45, "gear_molle", "gear_webbing")
+    Gb = panel(np.pi, lambda v: 0.85 if v < 0.65 else 0.85 - (v - 0.65) / 0.35 * 0.32, 49.9, 59.3)
+    slab(m, Gb, np.array([0, 1.0, 0]), 0.45, "gear_molle", "gear_webbing")
+    # cummerbund: around the sides between the front and back panels
+    for s in (-1, 1):
+        th0, th1 = s * 0.9, s * (np.pi - 0.8)
+        ths = np.linspace(th0, th1, 17); zs = np.linspace(50.0, 54.6, 6)
+        TH, Z = np.meshgrid(ths, zs, indexing="ij")
+        G = T.point(TH, Z, off - 0.1, smooth=2)
+        slab(m, G, np.array([s * 1.0, 0, 0]), 0.3, "gear_molle", "gear_webbing")
+    # shoulder straps: over the shoulders at x = +-3.4, following the surface front -> top -> back
+    for s in (-1, 1):
+        x = s * 3.35
+        sh = (np.abs(body.cent[:, 0] - x) < 1.2) & (body.cent[:, 2] > 50)
+        S = body.radial((x, -1.0, 55.5), (-1, 0, 0), (0, -1, 0), -1.0, 1.0, sh, nth=360, nh=8)
+        phis = np.linspace(-0.25, np.pi + 0.15, 40)            # 0 = front (-y), pi/2 = up, pi = back
+        # direction for phi: front (0,-1,0) -> up (0,0,1) -> back (0,1,0): d0=(0,-1,0), d1 = axis x d0
+        path = np.array([S.point(np.array(p), np.array(0.0), 0.5, smooth=1.5) for p in phis])
+        keep = (path[:, 2] > 57.6)
+        path = path[keep]
+        nrm = path - np.array([x, -1.0, 55.5]); nrm[:, 0] = 0
+        ribbon(m, path, nrm, 1.7, 0.35, "gear_molle", tile=TILE_MOLLE)
+    # pouches on the front: three rifle-mag pouches low, an admin pouch high
+    rigid = []
+    for i, xs in enumerate((-0.62, 0.0, 0.62)):
+        b = T.point(np.array(xs), np.array(52.4), off + 0.45, smooth=2)
+        n0 = m.n
+        pouch(m, b, np.array([np.sin(xs), -np.cos(xs), 0]), 2.9, 3.9, 1.25)
+        rigid.append((n0, m.n, b))
+    b = T.point(np.array(0.0), np.array(56.7), off + 0.45, smooth=2)
+    n0 = m.n
+    pouch(m, b, np.array([0, -1.0, 0.15]), 4.4, 2.1, 0.65, flap=False)
+    rounded_box(m, b + np.array([0, -0.72, 0.6]), frame_at(b, [0, -1, 0.15]), (2.0, 0.05, 0.15), 0.04, "gear_hardware", n=3)
+    rigid.append((n0, m.n, b))
+    return m, rigid, ["ValveBiped.Bip01_Spine1", "ValveBiped.Bip01_Spine2", "ValveBiped.Bip01_Spine4"]
+
+
+def thigh_map(body, s):
+    leg = (np.sign(body.cent[:, 0]) == s) & (np.abs(body.cent[:, 0]) > 0.8) & (np.abs(body.cent[:, 0]) < 9.0) & (np.abs(body.cent[:, 1]) < 7.0) & (body.cent[:, 2] > 22) & (body.cent[:, 2] < 40)
+    c = body.cent[leg]
+    cx, cy = np.median(c[:, 0]), np.median(c[:, 1])
+    return body.radial((cx, cy, 0), (0, 0, 1), (0, -1, 0), 22, 40, leg), np.array([cx, cy])
+
+
+def build_holster(body):
+    """Right thigh (-x): drop-leg platform with a pistol holster, two leg straps, hanger from the belt."""
+    m = Mesh()
+    T, c = thigh_map(body, -1)
+    rigid = []
+    for z in (33.6, 29.4):
+        th = np.linspace(-np.pi, np.pi, 73)
+        path = T.point(th, np.full_like(th, z), 0.12, smooth=1.5)
+        nrm = path - np.array([c[0], c[1], z])
+        ribbon(m, path, nrm, 1.0, 0.16, "gear_webbing")
+    side = -np.pi / 2 - 0.15                                   # outer side of the right thigh, a touch forward
+    b = T.point(np.array(side), np.array(31.8), 0.3, smooth=1.5)
+    n = np.array([np.sin(side), -np.cos(side), 0])
+    n0 = m.n
+    A = frame_at(b, n)
+    rounded_box(m, b + A[1] * 0.25, A, (1.35, 0.25, 3.0), 0.2, "gear_camo", n=6)        # platform
+    pouch(m, b + A[1] * 0.5 + A[2] * -0.2, n, 1.9, 4.6, 1.35, flap=True, tilt=0.12)    # holster body
+    rounded_box(m, b + A[1] * 1.45 + A[2] * 2.35 + A[0] * 0.3, A, (0.75, 0.55, 0.6), 0.25, "gear_hardware", n=5)  # grip
+    rigid.append((n0, m.n, b))
+    # hanger strap from the belt down to the platform
+    top = b + A[2] * 3.0
+    path = np.array([top + (np.array([b[0] - 0.4, b[1], 44.6]) - top) * t for t in np.linspace(0, 1, 6)])
+    ribbon(m, path, np.repeat(n[None], len(path), 0), 1.4, 0.18, "gear_webbing")
+    return m, rigid, ["ValveBiped.Bip01_R_Thigh"]
+
+
+def build_thigh_pouch(body):
+    """Left thigh (+x): utility drop pouch on the front-outer side, one leg strap, hanger from the belt."""
+    m = Mesh()
+    T, c = thigh_map(body, 1)
+    rigid = []
+    z = 32.2
+    th = np.linspace(-np.pi, np.pi, 73)
+    path = T.point(th, np.full_like(th, z), 0.12, smooth=1.5)
+    ribbon(m, path, path - np.array([c[0], c[1], z]), 1.0, 0.16, "gear_webbing")
+    side = 0.95
+    b = T.point(np.array(side), np.array(33.4), 0.28, smooth=1.5)
+    n = np.array([np.sin(side), -np.cos(side), 0])
+    n0 = m.n
+    pouch(m, b, n, 2.9, 3.7, 1.45)
+    rigid.append((n0, m.n, b))
+    A = frame_at(b, n)
+    top = b + A[2] * 1.85
+    path = np.array([top + (np.array([top[0] + 0.3, top[1], 44.6]) - top) * t for t in np.linspace(0, 1, 6)])
+    ribbon(m, path, np.repeat(n[None], len(path), 0), 1.2, 0.18, "gear_webbing")
+    return m, rigid, ["ValveBiped.Bip01_L_Thigh"]
+
+
+def build_backpack(body):
+    m = Mesh()
+    tor = (np.abs(body.cent[:, 0]) < 8.0) & (body.cent[:, 2] > 43) & (body.cent[:, 2] < 63)
+    T = body.radial((TORSO_C[0], TORSO_C[1], 0), (0, 0, 1), (0, -1, 0), 43, 63, tor)
+    back_y = max(T.point(np.array(np.pi), np.array(z), 0.95)[1] for z in np.linspace(48, 59, 12))   # over the vest's back panel
+    A = np.stack([np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), np.array([0, 0, 1.0])])
+    d = 5.2
+    ctr = np.array([0.0, back_y + d / 2, 51.6])
+    rigid_pts = ctr.copy()
+    rounded_box(m, ctr, A, (5.3, d / 2, 6.7), 1.4, "gear_camo", n=9)                                  # main bag
+    rounded_box(m, ctr + [0, 0.25, 6.6], A, (5.1, d / 2 + 0.25, 0.9), 0.6, "gear_camo", n=6, uv_off=(0.3, 0.1))   # lid
+    rounded_box(m, ctr + [0, d / 2 + 0.7, -2.2], A, (3.7, 0.9, 3.0), 0.6, "gear_camo", n=6, uv_off=(0.6, 0.4))    # front pocket
+    for s in (-1, 1):
+        rounded_box(m, ctr + [s * 5.9, 0.3, -1.0], A, (0.95, 1.6, 3.3), 0.5, "gear_camo", n=6, uv_off=(0.2, 0.7))  # side pockets
+    # compression straps across the bag and pockets
+    for z in (54.6, 49.2):
+        xs = np.linspace(-5.25, 5.25, 15)
+        path = np.stack([xs, np.full_like(xs, ctr[1]), np.full_like(xs, z)], -1)
+        # wrap over the rounded bag: follow its outer face
+        yy = ctr[1] + d / 2 - 1.4 + np.sqrt(np.clip(1.4 ** 2 - np.clip(np.abs(xs) - (5.3 - 1.4), 0, None) ** 2, 0, None))
+        path[:, 1] = yy + 0.02
+        nrm = np.stack([np.clip(np.abs(xs) - 3.9, 0, None) * np.sign(xs), np.ones_like(xs), np.zeros_like(xs)], -1)
+        ribbon(m, path, nrm, 0.75, 0.1, "gear_webbing")
+    for s in (-1, 1):
+        rounded_box(m, ctr + [s * 2.6, d / 2 + 1.62, -0.9], A, (0.35, 0.05, 0.35), 0.05, "gear_hardware", n=3)
+    rigid = [(0, m.n, rigid_pts)]
+    # shoulder straps: from the top of the pack over the shoulders and down the chest (over the vest)
+    for s in (-1, 1):
+        x = s * 2.75
+        sh = (np.abs(body.cent[:, 0] - x) < 1.2) & (body.cent[:, 2] > 50)
+        S = body.radial((x, -1.0, 55.5), (-1, 0, 0), (0, -1, 0), -1.0, 1.0, sh, nth=360, nh=8)
+        phis = np.linspace(-0.55, np.pi * 0.62, 40)
+        path = np.array([S.point(np.array(p), np.array(0.0), 1.15, smooth=1.5) for p in phis])
+        path = path[(path[:, 2] > 51.2)]
+        nrm = path - np.array([x, -1.0, 55.5]); nrm[:, 0] = 0
+        # run back into the top of the pack
+        tail = np.array([path[-1] + (np.array([x, back_y + 0.4, 57.4]) - path[-1]) * t for t in np.linspace(0.15, 1, 4)])
+        path = np.concatenate([path, tail]); nrm = np.concatenate([nrm, np.repeat(nrm[-1:], 4, 0)])
+        ribbon(m, path, nrm, 1.6, 0.4, "gear_webbing")
+        # lower strap from the bottom of the pack around the side to the shoulder strap's end
+        th = np.linspace(s * 2.6, s * 0.55, 18)
+        zz = np.linspace(46.5, path[0, 2], 18)
+        low = T.point(th, zz, 1.1, smooth=2)
+        nl = low - np.concatenate([np.repeat([[TORSO_C[0], TORSO_C[1]]], 18, 0), zz[:, None]], 1)
+        ribbon(m, low, nl, 1.0, 0.16, "gear_webbing")
+    return m, rigid, ["ValveBiped.Bip01_Spine2", "ValveBiped.Bip01_Spine4"]
+
+
+# ======================================================================= output
+def weights_for(body, mesh, rigid, allowed):
+    P, N, UV, F, mats = mesh.arrays()
+    w, b = body.weights_near(P, allowed)
+    for n0, n1, pt in rigid:
+        rw, rb = body.weights_near(np.asarray(pt)[None], allowed)
+        w[n0:n1], b[n0:n1] = rw[0], rb[0]
+    return w, b
+
+
+def write_smd(path, body, mesh, w, b):
+    P, N, UV, F, mats = mesh.arrays()
+    L = ["version 1", "nodes"]
+    for i, bn in enumerate(body.bones):
+        L.append(f'{i} "{bn["name"]}" {bn["parent"]}')
+    L += ["end", "skeleton", "time 0"]
+    for i, bn in enumerate(body.bones):
+        p, r = bn["pos"], bn["rot"]
+        L.append(f"{i} {p[0]:.6f} {p[1]:.6f} {p[2]:.6f} {r[0]:.6f} {r[1]:.6f} {r[2]:.6f}")
+    L += ["end", "triangles"]
+    for t, mat in zip(F, mats):
+        L.append(mat)
+        for vi in t:
+            p, n, uv = P[vi], N[vi], UV[vi]
+            links = [(int(b[vi, k]), float(w[vi, k])) for k in range(3) if w[vi, k] > 1e-4]
+            ls = " ".join(f"{bi} {wi:.4f}" for bi, wi in links)
+            L.append(f"{links[0][0]} {p[0]:.5f} {p[1]:.5f} {p[2]:.5f} {n[0]:.4f} {n[1]:.4f} {n[2]:.4f} "
+                     f"{uv[0]:.5f} {1 - uv[1]:.5f} {len(links)} {ls}")
+    L.append("end")
+    path.write_text("\n".join(L) + "\n")
+
+
+def write_skeleton_smd(path, body):
+    L = ["version 1", "nodes"] + [f'{i} "{bn["name"]}" {bn["parent"]}' for i, bn in enumerate(body.bones)]
+    L += ["end", "skeleton", "time 0"]
+    for i, bn in enumerate(body.bones):
+        p, r = bn["pos"], bn["rot"]
+        L.append(f"{i} {p[0]:.6f} {p[1]:.6f} {p[2]:.6f} {r[0]:.6f} {r[1]:.6f} {r[2]:.6f}")
+    L += ["end"]
+    path.write_text("\n".join(L) + "\n")
+
+
+PIECES = [("belt", build_belt), ("vest", build_vest), ("holster", build_holster),
+          ("thighpouch", build_thigh_pouch), ("backpack", build_backpack)]
+
+
+def write_qc(names):
+    q = ['$modelname "signalshock/signalshock_gear.mdl"', '$cdmaterials "signalshock\\gear\\"',
+         '$surfaceprop "cloth"', '$illumposition 0 0 40', '$ambientboost']
+    for n in names:
+        q.append(f'$bodygroup "{n}"\n{{\n\tstudio "{n}.smd"\n\tblank\n}}')
+    q.append('$sequence "idle" "skeleton.smd" fps 30 loop')
+    (BUILD / "gear.qc").write_text("\n".join(q) + "\n")
+
+
+def compile_model():
+    exe = GMOD / "bin/studiomdl.exe"
+    game = GMOD / "garrysmod"
+    r = subprocess.run([str(exe), "-nop4", "-game", str(game), str(BUILD / "gear.qc")], capture_output=True, text=True)
+    log = r.stdout + r.stderr
+    (BUILD / "compile.log").write_text(log)
+    if "Completed" not in log and r.returncode != 0:
+        print(log[-3000:])
+        raise SystemExit("studiomdl failed (see tools/gear/build/compile.log)")
+    src = game / "models/signalshock"
+    dst = ROOT / "addon/models/signalshock"
+    moved = []
+    for f in src.glob("signalshock_gear.*"):
+        shutil.move(str(f), dst / f.name); moved.append(f.name)
+    print("compiled:", ", ".join(sorted(moved)))
+
+
+def main():
+    BUILD.mkdir(exist_ok=True)
+    body = Body()
+    names = []
+    for name, fn in PIECES:
+        mesh, rigid, allowed = fn(body)
+        w, b = weights_for(body, mesh, rigid, allowed)
+        write_smd(BUILD / f"{name}.smd", body, mesh, w, b)
+        print(f"{name}: {mesh.n} verts, {len(mesh.mats)} tris")
+        names.append(name)
+    write_skeleton_smd(BUILD / "skeleton.smd", body)
+    write_qc(names)
+    import gear_textures
+    gear_textures.build()
+    if "--no-compile" not in sys.argv:
+        compile_model()
+
+
+if __name__ == "__main__":
+    main()

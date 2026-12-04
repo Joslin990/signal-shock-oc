@@ -1,0 +1,15 @@
+"VertexLitGeneric"
+{
+	"$baseTexture" "jajoff\sps\cgiCGA\trooper\helmet_pilot_visor"
+	"$bumpmap" "jajoff\sps\cgishared\MISC_BUMP"
+	$nocull 1
+	$surfaceprop Glass
+
+	$phong 1
+    		$phongexponent "1"
+			$phongboost "2"
+			$phongfresnelranges "[0 0.7 1]"
+
+        "$lightwarptexture" 	"jajoff\sps\cgishared/lightwrap"
+	"$phongexponenttexture" "jajoff\sps\cgishared\exp"
+}
