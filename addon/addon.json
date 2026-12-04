@@ -1,0 +1,6 @@
+{
+	"title": "Signal Shock - Custom Clone Trooper",
+	"type": "model",
+	"tags": [ "fun", "roleplay" ],
+	"ignore": [ "*.psd", "*.png", "*.txt", "*.md", "*.py", "*.bak", "*.sw.vtx", ".git*", "Thumbs.db", "desktop.ini" ]
+}

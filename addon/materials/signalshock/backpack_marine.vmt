@@ -1,0 +1,14 @@
+"VertexLitGeneric"
+{
+	"$no_draw" "1"
+	"$baseTexture" "jajoff\sps\cgishared\backpack_marine"
+	"$bumpmap" "jajoff\sps\cgishared\MISC_BUMP"
+	$phong "1"
+    		$phongexponent "4"
+			$phongboost "1"
+			$phongfresnelranges "[0.05 0.078 1.55]"
+			$phongtint "[0.2 0.2 0.2]"
+        "$lightwarptexture" 	"jajoff\sps\cgishared/lightwrap"
+	"$phongexponenttexture" "jajoff\sps\cgishared\exp"
+}
+

@@ -1,0 +1,11 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "signalshock/gear/gear_decal_coruscant"
+	"$phong" "1"
+	"$phongexponent" "10"
+	"$phongboost" "0.25"
+	"$phongfresnelranges" "[0.2 0.5 1]"
+	"$halflambert" "1"
+	"$alphatest" "1"
+	"$alphatestreference" "0.5"
+}

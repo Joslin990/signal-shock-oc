@@ -1,0 +1,11 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "signalshock/gear/gear_wrist_screen_red"
+	"$phong" "1"
+	"$phongexponent" "40"
+	"$phongboost" "0.5"
+	"$phongfresnelranges" "[0.2 0.5 1]"
+	"$halflambert" "1"
+	"$selfillum" "1"
+	"$selfillumtint" "[1.5 1.5 1.5]"
+}
