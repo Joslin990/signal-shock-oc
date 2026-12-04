@@ -1,0 +1,13 @@
+"VertexLitGeneric"
+{
+	"$baseTexture" "signalshock\hvisor_dark"
+	$nocull 1
+	$surfaceprop Glass
+	"$selfillum" "1"
+	$phong 1
+		$phongexponent "8"
+		$phongboost "2"
+		$phongfresnelranges "[0 0.7 1]"
+	"$phongexponenttexture" "jajoff\sps\cgishared\exp"
+	"$bumpmap" "jajoff\sps\cgishared\MISC_BUMP"
+}

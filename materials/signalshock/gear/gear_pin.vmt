@@ -1,0 +1,16 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "signalshock/gear/gear_pin"
+	"$phong" "1"
+	"$phongexponent" "48"
+	"$phongboost" "3"
+	"$phongfresnelranges" "[0.6 0.85 1]"
+	"$halflambert" "1"
+	"$normalmapalphaenvmapmask" "1"
+	"$envmaptint" "[0.05 0.045 0.035]"
+	"$envmap" "env_cubemap"
+	"$phongtint" "[1 0.92 0.75]"
+	"$bumpmap" "signalshock/gear/gear_pin_normal"
+	"$alphatest" "1"
+	"$alphatestreference" "0.5"
+}

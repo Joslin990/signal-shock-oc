@@ -1,0 +1,9 @@
+"VertexLitGeneric"
+{
+	"$basetexture" "signalshock/gear/gear_thermal"
+	"$phong" "1"
+	"$phongexponent" "24"
+	"$phongboost" "1.2"
+	"$phongfresnelranges" "[0.2 0.5 1]"
+	"$halflambert" "1"
+}
