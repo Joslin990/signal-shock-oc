@@ -1,2 +1,4 @@
 # built Workshop package (75 MB, rebuilt from addon/ with gmad)
 workshop/*.gma
+workshop/fastdl/
+workshop/*.zip

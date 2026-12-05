@@ -23,6 +23,11 @@ The server also needs Jajoff's pack (workshop 2827780281): add it to the server'
 Players: `lua/autorun/server/signalshock_resources.lua` makes them download Jajoff's pack from the Workshop, and this
 addon from the Workshop once `SIGNALSHOCK_WORKSHOP_ID` is filled in; until then it offers the model/material files as
 direct downloads from the server (needs `sv_allowdownload 1`; set up FastDL with `sv_downloadurl` or it's slow, ~75 MB).
+FastDL: the files must also be on the FastDL web host, bz2-compressed, at the same paths. Build the bundle with
+`python tools/build_fastdl.py`: `workshop/signalshock_fastdl.zip` holds
+`models/signalshock/*.bz2` and `materials/signalshock/**/*.bz2` (27.7 MB); extract it into the root that
+`sv_downloadurl` points at, so e.g. `<sv_downloadurl>/models/signalshock/signalshock.mdl.bz2` exists. Re-upload after
+every model/texture change (a stale FastDL copy that doesn't match the server's file makes players see ERROR).
 
 ## Workshop
 For players' downloads (see above). Steam must be running for gmpublish.
