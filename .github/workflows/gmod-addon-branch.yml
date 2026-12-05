@@ -1,0 +1,24 @@
+# Keeps the "gmod-addon" branch = the contents of addon/ at the repo root, which is the layout Gmod needs in
+# garrysmod/addons/<name>/. Servers clone/pull that branch, not main (main's root is the build pipeline).
+name: gmod-addon branch
+
+on:
+  push:
+    branches: [main]
+    paths: ["addon/**", ".github/workflows/gmod-addon-branch.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Split addon/ into gmod-addon
+        run: |
+          git subtree split --prefix=addon -b gmod-addon
+          git push -f origin gmod-addon

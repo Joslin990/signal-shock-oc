@@ -11,6 +11,27 @@ model borrows its animations and shared textures).
 
 Only `addon/` is the Gmod addon; everything else (`tools/`, `textures/`, `showcase_addon/`, ...) is the build pipeline.
 
+## Server (from GitHub)
+Gmod needs `addon.json`, `lua/`, `models/`, `materials/` at the root of `garrysmod/addons/<name>/`, but main's root is
+the build pipeline (the addon is in `addon/`), so a clone of main shows the model as an ERROR. The GitHub Action
+`.github/workflows/gmod-addon-branch.yml` keeps the branch **`gmod-addon`** = the contents of `addon/` at the root,
+updated on every push to main that touches `addon/`. On the server:
+`git clone -b gmod-addon https://github.com/Joslin990/signal-shock-oc.git garrysmod/addons/signal_shock`
+(update: `git pull` in that folder; or point the host panel's git addon installer at branch `gmod-addon`).
+The server also needs Jajoff's pack (workshop 2827780281): add it to the server's Workshop collection
+(`+host_workshop_collection`).
+Players: `lua/autorun/server/signalshock_resources.lua` makes them download Jajoff's pack from the Workshop, and this
+addon from the Workshop once `SIGNALSHOCK_WORKSHOP_ID` is filled in; until then it offers the model/material files as
+direct downloads from the server (needs `sv_allowdownload 1`; set up FastDL with `sv_downloadurl` or it's slow, ~75 MB).
+
+## Workshop
+For players' downloads (see above). Steam must be running for gmpublish.
+- Build: `"<GarrysMod>/bin/gmad.exe" create -folder "d:/signal shock oc/addon" -out "d:/signal shock oc/workshop/signal_shock.gma"`
+- First upload: `"<GarrysMod>/bin/gmpublish.exe" create -addon "d:/signal shock oc/workshop/signal_shock.gma" -icon "d:/signal shock oc/workshop/thumbnail.jpg"`
+  (prints the new item's id; the thumbnail must be a 512x512 JPG). Then put the id in `SIGNALSHOCK_WORKSHOP_ID`,
+  rebuild, and update.
+- Update: `"<GarrysMod>/bin/gmpublish.exe" update -addon "d:/signal shock oc/workshop/signal_shock.gma" -id <id> -changes "..."`
+
 ## Layout
 - `addon/` – the Gmod addon (junction-linked as `garrysmod/addons/signal_shock`)
   - `models/signalshock/signalshock.mdl` – copy of `trooper.mdl`, materials redirected to `materials/signalshock/`
