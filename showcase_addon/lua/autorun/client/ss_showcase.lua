@@ -3,7 +3,7 @@
 --   lineup: a labelled row of models, one per variant we made (packs, bare head, hair, patrol cap, beret)
 --   single: one idling copy
 -- Console: ss_lineup (row of variants), ss_show (single copy in front of you), ss_spin [0/1] (turntable), ss_hide,
--- ss_pack <0-4> (0 = rucksack / ARC pack, 1 = assault pack / ARC pack, 2+ = none), ss_loadout <0-2> (0 = ARC gear,
+-- ss_pack <0-4> (0 = standard: ARC pack / rucksack by loadout, 1 = rucksack, 2 = assault pack, 3 = ARC pack, 4 = none), ss_loadout <0-2> (0 = ARC gear,
 -- 1 = tactical kit, 2 = none), ss_skin <0-1> (0 = white, 1 = black), ss_anim idle|walk|run (play in place).
 local MDL = "models/signalshock/signalshock.mdl"
 local ANIMS = { idle = "idle_all_01", walk = "walk_all", run = "run_all_01" }
@@ -11,19 +11,21 @@ local DIST = 90
 local models, spin = {}, false            -- { ent = ClientsideModel, label = string|nil }
 
 -- variants for the lineup: label + body bodygroups by name (loadout 0 = ARC gear, 1 = tactical kit; helmet 1 = bare
--- head; headwear 1 = sun visor / patrol cap, 2 = beret; backpack: kit 0 = rucksack, 1 = assault pack, ARC 0/1 = ARC
--- pack, 2 = none). The ARC gear is in the middle of the row, in front of you.
+-- head; headwear 1 = sun visor / patrol cap, 2 = beret; backpack, any loadout: 0 = standard (ARC pack / rucksack),
+-- 1 = rucksack, 2 = assault pack, 3 = ARC pack, 4 = none). The ARC gear is in the middle of the row, in front of you.
 local LINEUP = {
 	{ "Tactical kit\n(rucksack)",     { loadout = 1, backpack = 0 } },
-	{ "Tactical kit\n(assault pack)", { loadout = 1, backpack = 1 } },
-	{ "Commander visor",              { backpack = 2, ["helmet attachments I"] = 1 } },
-	{ "Sun visor",                    { backpack = 2, headwear = 1 } },
-	{ "ARC gear",                     { backpack = 2 } },
-	{ "Black skin\n(ARC gear)",       { backpack = 2, skin = 1 } },
+	{ "Tactical kit\n(assault pack)", { loadout = 1, backpack = 2 } },
+	{ "Commander visor",              { backpack = 4, ["helmet attachments I"] = 1 } },
+	{ "Sun visor",                    { backpack = 4, headwear = 1 } },
+	{ "ARC gear",                     { backpack = 4 } },
+	{ "Black skin\n(ARC gear)",       { backpack = 4, skin = 1 } },
 	{ "ARC gear\n+ ARC pack",         { backpack = 0 } },
-	{ "Bare head\n(buzz cut, 0312)",  { backpack = 2, helmet = 1, hair = 0 } },
-	{ "Patrol cap",                   { backpack = 2, helmet = 1, headwear = 1 } },
-	{ "Beret\n(flash + pin)",         { backpack = 2, helmet = 1, headwear = 2 } },
+	{ "ARC gear\n+ rucksack",         { backpack = 1 } },
+	{ "ARC gear\n+ assault pack",     { backpack = 2 } },
+	{ "Bare head\n(buzz cut, 0312)",  { backpack = 4, helmet = 1, hair = 0 } },
+	{ "Patrol cap",                   { backpack = 4, helmet = 1, headwear = 1 } },
+	{ "Beret\n(flash + pin)",         { backpack = 4, helmet = 1, headwear = 2 } },
 }
 local SPACING = 46
 
@@ -72,7 +74,7 @@ local function show()
 	local start = ply:GetPos() + Vector(0, 0, 40)
 	local tr = util.TraceLine({ start = start, endpos = start + fwd * DIST, filter = ply })
 	local spot = tr.HitPos - fwd * 20 * (tr.Hit and 1 or 0)
-	-- starting pack: data/ss_showcase_pack.txt (0 = rucksack, 1 = assault pack, 2 = none), set before launching
+	-- starting pack: data/ss_showcase_pack.txt (0 = standard, 1 = rucksack, 2 = assault pack, 3 = ARC pack, 4 = none)
 	local pack = tonumber(file.Read("ss_showcase_pack.txt", "DATA") or "")
 	spawnAt(spot, (-fwd):Angle().y, { backpack = pack }, nil)
 end
@@ -132,7 +134,7 @@ end)
 hook.Add("InitPostEntity", "ss_showcase", function() timer.Simple(3, start) end)   -- after the spawn view settles
 if IsValid(LocalPlayer()) then timer.Simple(0.5, start) end -- lua refresh while in game
 
-concommand.Add("ss_pack", function(_, _, args) -- 0 = rucksack, 1 = assault pack, 2+ = none (all shown models)
+concommand.Add("ss_pack", function(_, _, args) -- 0 = standard, 1 = rucksack, 2 = assault pack, 3 = ARC pack, 4 = none
 	for _, m in ipairs(models) do
 		if IsValid(m.ent) then
 			local bg = m.ent:FindBodygroupByName("backpack")
@@ -156,6 +158,25 @@ concommand.Add("ss_loadout", function(_, _, args) -- 0 = ARC gear, 1 = tactical 
 			local bg = m.ent:FindBodygroupByName("loadout")
 			if bg >= 0 then m.ent:SetBodygroup(bg, tonumber(args[1]) or 0) end
 		end
+	end
+end)
+-- ss_bg "<bodygroup name>" <value>: any body bodygroup by name, e.g. ss_bg vest 1, ss_bg "wrist computer" 1
+concommand.Add("ss_bg", function(_, _, args)
+	for _, m in ipairs(models) do
+		if IsValid(m.ent) then
+			local bg = m.ent:FindBodygroupByName(args[1] or "")
+			if bg >= 0 then m.ent:SetBodygroup(bg, tonumber(args[2]) or 0) else print("[ss_showcase] no bodygroup " .. tostring(args[1])) end
+		end
+	end
+end)
+-- ss_bglist: every bodygroup and option of the body model, as bodygroup menus see them
+concommand.Add("ss_bglist", function()
+	local m = models[1]
+	if not (m and IsValid(m.ent)) then print("[ss_showcase] nothing shown (ss_show)") return end
+	for _, g in ipairs(m.ent:GetBodyGroups()) do
+		local opts = {}
+		for i = 0, g.num - 1 do opts[#opts + 1] = i .. "=" .. tostring(g.submodels[i]) end
+		print(string.format("%2d %-22s %s", g.id, g.name, table.concat(opts, ", ")))
 	end
 end)
 concommand.Add("ss_skin", function(_, _, args) -- 0 = white, 1 = black (all shown models)

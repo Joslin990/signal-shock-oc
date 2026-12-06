@@ -29,6 +29,19 @@ FastDL: the files must also be on the FastDL web host, bz2-compressed, at the sa
 `sv_downloadurl` points at, so e.g. `<sv_downloadurl>/models/signalshock/signalshock.mdl.bz2` exists. Re-upload after
 every model/texture change (a stale FastDL copy that doesn't match the server's file makes players see ERROR).
 
+## Server package (manual install)
+For a server admin who copies files instead of using git: `python tools/build_server_zip.py` builds
+`workshop/signal_shock_server.zip` = `signal_shock/` (the addon, minus `addon.json`'s ignore patterns) + `INSTALL.txt`
+(install steps, the DarkRP job line, the bodygroup list; the text is `SERVER_INSTALL` in the script). Send it with
+`workshop/signalshock_fastdl.zip` if the server uses FastDL. Rebuild both after every change to `addon/`.
+
+## Local DarkRP test (`darkrp_test_addon/`, never on the server)
+Link it into `garrysmod/addons/` next to `addon/`. It adds a "Signal Shock (test)" DarkRP job (the spawn job), applies
+the C menu Playermodel bodygroups/skin to the player (DarkRP's job models ignore them; stands in for the server's
+bodygroup menu), and runs a self-test 12 s after joining (console `ss_selftest`, results in `data/ss_selftest.txt`).
+Gmod checks `+gamemode darkrp` before it mounts Workshop items, so a subscribed DarkRP isn't found at launch: extract its
+.gma with `gmad.exe extract` into a folder linked into `addons/`, then launch with `-condebug +gamemode darkrp +maxplayers 1 +map gm_construct`.
+
 ## Workshop
 For players' downloads (see above). Steam must be running for gmpublish.
 - Build: `"<GarrysMod>/bin/gmad.exe" create -folder "d:/signal shock oc/addon" -out "d:/signal shock oc/workshop/signal_shock.gma"`
@@ -115,9 +128,18 @@ For players' downloads (see above). Steam must be running for gmpublish.
   `kamastraps` (`build_kama_straps` in build_gear.py: pulled taut over the ARC kama + hips;
   `KAMA_STRAP_*`), shown by the lua only with the ARC gear. Rebuild: `python tools/gear/build_gear.py`.
   Loadout selector: the body's "loadout" bodygroup (Jajoff's "chest attachments I", renamed by `patch_bodygroups.py`;
-  its own meshes hidden through their materials): 0 = ARC gear, 1 = tactical kit (the gear model below), 2-4 = none.
-  With the ARC gear the kit is blanked and the "backpack" selector picks the ARC pack (0/1 = ARC pack, 2+ = none).
-  Pre-patch model: `_backup_model/signalshock.pre_loadout.mdl`.
+  its own meshes repointed to the `helmet_plate` skin slot, which is `$no_draw`): 0 = ARC gear, 1 = tactical kit (the
+  gear model below), 2-4 = none. With the ARC gear the kit is blanked. The "backpack" selector works with every
+  loadout (see Pack choice below). Pre-patch model: `_backup_model/signalshock.pre_loadout.mdl`.
+  Never hide `gunpouches`/`guns`/`ammo`/`armor_gunner` with `$no_draw`: Jajoff's "gunpouch R/L", "chest" 3 and
+  "chest attachments II" options share them and would show nothing in bodygroup menus. `patch_bodygroups.py` also gives
+  every option a readable name (`LABELS`; menus label options by submodel name, and blank ones show empty or not at
+  all). Model before that: `_backup_model/signalshock.pre_bglabels.mdl`.
+  Per-piece toggles: `python tools/add_gear_selectors.py` (after `setup_addon.py`) appends bodygroups to the body model
+  whose options are all blank, so server bodygroupers and the Playermodel menu can reach the gear model's pieces:
+  "vest", "belt", "holster", "thigh pouch", "patch", "kama straps", "wrist computer" (0 = shown, 1 = none; the lua maps
+  them in `GEAR_TOGGLES`). Each piece still shows only with its loadout. The new bodyparts are appended to the .mdl and
+  all three .vtx files with no meshes, so the mesh tables are unchanged. Before: `_backup_model/signalshock.pre_gearselect.*`.
 - `helmet_preview.png` / `helmet_vs_reference.png` – checks of the current helmet.
 - `preview.png` – software render of the built textures.
 
@@ -137,8 +159,10 @@ For players' downloads (see above). Steam must be running for gmpublish.
   compiled with Gmod's studiomdl). `lua/autorun/client/signalshock_gear.lua` bonemerges it onto anyone wearing
   the Signal Shock model. Bodygroups: belt, vest, holster, thighpouch, backpack (rucksack / assault pack / blank), patch.
   Pack choice: the player model's own "backpack" bodygroup (Jajoff's packs: hidden via `$no_draw` in their four VMTs and
-  the options renamed by `python tools/patch_bodygroups.py`; re-run it after `setup_addon.py`) is copied to the gear by
-  the lua, so the Playermodel menu / bodygroup tools pick it: 0 = rucksack, 1 = assault pack, 2-4 = none. Never change
+  the options renamed by `python tools/patch_bodygroups.py`; re-run it after `setup_addon.py`) picks the pack in the
+  lua (`PACK_*`), with every loadout, so bodygroup menus pick it: 0 = standard pack (ARC gear: ARC backpack, tactical
+  kit: rucksack, no loadout: none), 1 = rucksack, 2 = assault pack, 3 = ARC backpack (with another loadout the ARC model
+  shows only its backpack: every other ARC bodygroup set to its blank option, which Gmod names "empty"), 4 = none. Never change
   the body model's structure (mesh/model counts): meshes carry global ids and Gmod crashes on load. Pre-patch copy:
   `_backup_model/signalshock.pre_bodygroups.mdl`. Second pack: `build_assault_pack` (rounded clamshell, admin pocket over
   a MOLLE front pocket, side compression straps).
@@ -274,5 +298,5 @@ For players' downloads (see above). Steam must be running for gmpublish.
   (Running it overwrites `textures/helmet.png`.)
 - Restart Gmod (or change map) → Playermodel menu → **Signal Shock**.
 - Showcase: `showcase_addon/` (link as `garrysmod/addons/ss_showcase`) puts an idling copy with gear in front of you on map
-  load. Console: `ss_show` (bring it back in front), `ss_spin` (turntable on/off), `ss_hide`, `ss_pack 0|1|2`, `ss_loadout 0|1|2`, `ss_skin 0|1`,
+  load. Console: `ss_show` (bring it back in front), `ss_spin` (turntable on/off), `ss_hide`, `ss_pack 0-4`, `ss_loadout 0|1|2`, `ss_bg "<bodygroup>" <value>` (any bodygroup by name), `ss_bglist` (every bodygroup and option, as menus list them), `ss_skin 0|1`,
   `ss_anim idle|walk|run`. Starting pack / animation: `garrysmod/data/ss_showcase_pack.txt` (0/1/2) and `ss_showcase_anim.txt` (idle/walk/run).

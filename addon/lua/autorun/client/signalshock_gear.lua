@@ -1,7 +1,8 @@
 -- Signal Shock tactical gear: bonemerges models/signalshock/signalshock_gear.mdl onto anything using the
 -- Signal Shock playermodel (players, and the preview helper's models via SignalShockGear.Attach).
--- Bodygroups of the gear model: belt, vest, holster, thighpouch, backpack, patch, wristpad, headwear (all on by
--- default; the lua picks the headwear or turns it off, see below).
+-- Bodygroups of the gear model: belt, vest, holster, thighpouch, backpack, patch, wristpad, headwear, kamastraps (all
+-- on by default; the lua sets each from the wearer's own bodygroups, see below), so every option is picked through the
+-- body model's bodygroups and works from any bodygroup menu, server-side ones included.
 
 SignalShockGear = SignalShockGear or {}
 local BODY = "models/signalshock/signalshock.mdl"
@@ -63,8 +64,8 @@ function SignalShockGear.Detach(ent)
 	attached[ent] = nil
 end
 
--- The gear's "backpack" bodygroup follows the wearer's own "backpack" bodygroup (patched in the body model to draw
--- nothing, so bodygroup menus that act on the player pick the pack): 0 = rucksack, 1 = assault pack, 2..4 = none.
+-- The pack follows the wearer's own "backpack" bodygroup (patched in the body model to draw nothing, so bodygroup menus
+-- that act on the player pick the pack): see PACK_* below.
 -- Headwear (gear bodygroup "headwear": 0 = patrol cap, 1 = beret, 2 = blank): worn when the wearer's helmet is off (body
 -- "helmet" = 1), picked by the body's "headwear" bodygroup (Jajoff's "helmet attachments II", renamed by
 -- tools/patch_bodygroups.py): 0 = none, 1 = patrol cap, 2 = beret. Under the headwear the hair style is hidden (the hair
@@ -112,12 +113,41 @@ end
 
 -- Loadout (body bodygroup "loadout", Jajoff's "chest attachments I" renamed by tools/patch_bodygroups.py):
 -- 0 = ARC gear (the default), 1 = tactical kit, 2+ = none. With the ARC gear the kit's pieces are blanked (the gear's
--- crossed kama straps are worn instead) and the
--- "backpack" selector picks the ARC backpack: 0/1 = ARC backpack, 2+ = none. Headwear works with either.
+-- crossed kama straps are worn instead). The "backpack" selector works with every loadout (PACK_* below), and so does
+-- the headwear.
 local KIT = { "belt", "vest", "holster", "thighpouch", "patch" }
+-- Per-piece toggles: body bodygroups added by tools/add_gear_selectors.py (all blank, selectors only) so bodygroup menus
+-- acting on the player can turn each gear piece off: 0 = shown (default), 1 = none. Gear bodygroup -> body bodygroup.
+-- Each piece still shows only with its loadout (kit pieces: tactical kit, kama straps: ARC gear, wrist computer: any).
+local GEAR_TOGGLES = { belt = "belt", vest = "vest", holster = "holster", thighpouch = "thigh pouch", patch = "patch",
+	kamastraps = "kama straps", wristpad = "wrist computer" }
+
+local function pieceOn(ent, piece)                     -- the wearer's toggle for a gear piece (missing = on)
+	local bg = ent:FindBodygroupByName(GEAR_TOGGLES[piece])
+	return bg < 0 or ent:GetBodygroup(bg) == 0
+end
 -- wrist computer: worn with every loadout; 0 = fitted to the bare forearm, 1 = over the ARC gauntlet
 local WRIST_BODY, WRIST_ARC = 0, 1
 local ARC_PACK_ON, ARC_PACK_OFF = 0, 2                 -- the ARC model's "backpack" options: backpack_arc / blank
+-- Body "backpack" options (tools/patch_bodygroups.py), with every loadout: 0 = the loadout's standard pack (ARC gear: ARC
+-- backpack, tactical kit: rucksack, no loadout: none), 1 = rucksack, 2 = assault pack (gear model), 3 = ARC backpack
+-- (ARC model; with another loadout the ARC model shows only its backpack), 4 = none.
+local PACK_STANDARD, PACK_RUCKSACK, PACK_ASSAULT, PACK_ARC, PACK_NONE = 0, 1, 2, 3, 4
+
+local function arcGroups(a)                            -- the ARC model's bodygroups and each one's blank option
+	if a.SSGroups then return a.SSGroups end
+	local t = {}
+	for _, grp in ipairs(a:GetBodyGroups()) do
+		local blank
+		for i = 0, grp.num - 1 do                      -- Gmod names a blank (mesh-less) option "empty"
+			local n = grp.submodels[i] or ""
+			if n == "" or n == "empty" then blank = i break end
+		end
+		t[#t + 1] = { id = grp.id, name = grp.name, blank = blank }
+	end
+	a.SSGroups = t
+	return t
+end
 
 local function setGroup(e, name, v)
 	local bg = e:FindBodygroupByName(name)
@@ -128,28 +158,31 @@ end
 
 local function syncBodygroups(ent, g)
 	local lb = ent:FindBodygroupByName("loadout")
+	if not lb then return end                          -- no model (an entity being removed)
 	local loadout = lb >= 0 and ent:GetBodygroup(lb) or 1
 	local src = ent:FindBodygroupByName("backpack")
 	local pack = src >= 0 and ent:GetBodygroup(src) or 0
-	for _, name in ipairs(KIT) do setGroup(g, name, loadout == 1 and 0 or "blank") end
-	setGroup(g, "kamastraps", loadout == 0 and 0 or "blank")        -- crossed straps over the ARC kama
-	setGroup(g, "wristpad", loadout == 0 and WRIST_ARC or WRIST_BODY)
-	local dst = g:FindBodygroupByName("backpack")
-	if dst >= 0 then
-		local v = loadout == 1 and math.min(pack, g:GetBodygroupCount(dst) - 1) or g:GetBodygroupCount(dst) - 1
-		if g:GetBodygroup(dst) ~= v then g:SetBodygroup(dst, v) end
-	end
+	for _, name in ipairs(KIT) do setGroup(g, name, (loadout == 1 and pieceOn(ent, name)) and 0 or "blank") end
+	setGroup(g, "kamastraps", (loadout == 0 and pieceOn(ent, "kamastraps")) and 0 or "blank")   -- straps over the ARC kama
+	setGroup(g, "wristpad", not pieceOn(ent, "wristpad") and "blank" or loadout == 0 and WRIST_ARC or WRIST_BODY)
+	local choice = pack                                 -- the pack worn, with every loadout (see PACK_* above)
+	if choice == PACK_STANDARD then choice = (loadout == 0 and PACK_ARC) or (loadout == 1 and PACK_RUCKSACK) or PACK_NONE end
+	setGroup(g, "backpack", (choice == PACK_RUCKSACK and 0) or (choice == PACK_ASSAULT and 1) or "blank")
 	local a = g.ARC
 	if IsValid(a) then
-		a.SSOff = loadout ~= 0
+		local arcPack = choice == PACK_ARC
+		a.SSOff = loadout ~= 0 and not arcPack
+		local packOnly = loadout ~= 0                   -- other loadouts: only the ARC model's backpack shows
+		for _, grp in ipairs(arcGroups(a)) do
+			local v
+			if grp.name == "backpack" then v = arcPack and ARC_PACK_ON or ARC_PACK_OFF
+			elseif grp.name == "gunpouch R" or grp.name == "gunpouch L" then v = grp.blank or 0   -- no pistol holsters
+			else v = packOnly and grp.blank or 0 end
+			if a:GetBodygroup(grp.id) ~= v then a:SetBodygroup(grp.id, v) end
+		end
 		if a:GetSkin() ~= ent:GetSkin() then a:SetSkin(ent:GetSkin()) end   -- skin 1 = black armour (make_dark_skin.py)
 	end
 	if g:GetSkin() ~= ent:GetSkin() then g:SetSkin(ent:GetSkin()) end       -- gear skin 1 = red wrist screen
-	if IsValid(a) then
-		if loadout == 0 then setGroup(a, "backpack", pack <= 1 and ARC_PACK_ON or ARC_PACK_OFF) end
-		setGroup(a, "gunpouch R", "blank")                                  -- no pistol holsters on the ARC gear
-		setGroup(a, "gunpouch L", "blank")
-	end
 	local hw = headwear(ent)
 	local on = hw >= 1
 	local cg = g:FindBodygroupByName("headwear")
@@ -161,6 +194,52 @@ local function syncBodygroups(ent, g)
 	local h = ent:FindBodygroupByName("helmet")
 	setHidden(ent, "shade", h >= 0 and ent:GetBodygroup(h) == 1)        -- helmet off: no sun visor
 end
+
+-- Model panel previews (bodygroup menus, the Playermodel menu): a DModelPanel's entity is a NoDraw clientside model the
+-- panel draws itself, so the gear (hidden with a NoDraw parent) never showed there and changing the loadout, pack,
+-- headwear or a gear toggle changed nothing in the preview. Every panel built on DModelPanel copies its functions from
+-- the control table when created, so wrapping DrawModel here covers them (unless a panel overrides DrawModel): with the
+-- Signal Shock model, the gear is synced to the panel entity's bodygroups and drawn right after it, inside the panel's
+-- view and scissor. The panel entity is removed with the panel; the Think loop then removes its gear.
+local function drawPanelGear(ent)
+	local g = SignalShockGear.Attach(ent)
+	if not IsValid(g) then return end
+	syncBodygroups(ent, g)
+	g:DrawModel()
+	if IsValid(g.ARC) and not g.ARC.SSOff then g.ARC:DrawModel() end
+end
+
+function SignalShockGear.Get(ent) return attached[ent] end          -- the entity's gear model, if attached
+function SignalShockGear.Sync(ent)                                   -- apply the entity's bodygroups to its gear now
+	local g = attached[ent]
+	if IsValid(ent) and IsValid(g) then syncBodygroups(ent, g) end
+	return g
+end
+
+local origPanelDraw
+local function panelDrawModel(self, ...)
+	local ent = self.Entity
+	if not (IsValid(ent) and string.lower(ent:GetModel() or "") == BODY) then return origPanelDraw(self, ...) end
+	local post = self.PostDrawModel
+	self.PostDrawModel = function(s, e, ...)
+		drawPanelGear(e)
+		return post(s, e, ...)
+	end
+	local ok, err = pcall(origPanelDraw, self, ...)
+	self.PostDrawModel = post
+	if not ok then ErrorNoHalt(tostring(err) .. " (Signal Shock model panel)\n") end
+end
+
+-- The engine registers the derma controls itself (not necessarily before this file runs, and again on a lua refresh),
+-- so this is checked every frame from the Think hook: one table lookup and comparison.
+local function wrapModelPanel()
+	local mp = vgui.GetControlTable("DModelPanel")
+	if mp and mp.DrawModel ~= panelDrawModel then
+		origPanelDraw = mp.DrawModel
+		mp.DrawModel = panelDrawModel
+	end
+end
+wrapModelPanel()
 
 -- Wrist computer (gear bodygroup "wristpad") on the right forearm: its screen is self-illuminated in the material, and
 -- this makes it a light source too: a projected light (soft wide cone, like a screen's glow) shines from the gear's
@@ -273,6 +352,7 @@ local function lightId(ent)
 end
 
 hook.Add("Think", "SignalShockGear", function()
+	wrapModelPanel()
 	for _, ply in ipairs(player.GetAll()) do
 		local want = string.lower(ply:GetModel() or "") == BODY
 		if want then SignalShockGear.Attach(ply) elseif attached[ply] then SignalShockGear.Detach(ply) end
@@ -281,6 +361,8 @@ hook.Add("Think", "SignalShockGear", function()
 		if not IsValid(ent) then
 			if IsValid(g) then g:Remove() end
 			attached[ent] = nil
+		elseif string.lower(ent:GetModel() or "") ~= BODY then   -- model changed (or none while being removed)
+			SignalShockGear.Detach(ent)
 		elseif IsValid(g) then
 			syncBodygroups(ent, g)
 			screenLight(ent, g)
