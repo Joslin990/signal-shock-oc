@@ -12,7 +12,8 @@ off it picks the gear's headwear: 0 = none, 1 = black patrol cap, 2 = black bere
 
 The "chest attachments I" bodygroup (unused Jajoff chest pieces) is renamed "loadout": 0 = ARC gear (the recoloured
 ARC equipment, models/signalshock/signalshock_arc.mdl, see setup_arc.py), 1 = tactical kit (plate carrier, belt rig,
-wrist computer, shoulder patches: signalshock_gear.mdl), 2..4 = none. Its own meshes are pointed at the skin slot of
+holster, thigh pouch, shoulder patches: signalshock_gear.mdl), 2 = tactical kit without the plate carrier, 3 = tactical
+kit with only the plate carrier (no belt, holster or thigh pouch), 4 = none. Its own meshes are pointed at the skin slot of
 "helmet_plate" (drawn with $no_draw, in every skin family), so they draw nothing. Their own materials
 (gunpouches/guns/ammo/armor_gunner) are shared with Jajoff's other options ("gunpouch R"/"gunpouch L", "chest" 3,
 "chest attachments II"), so they must stay visible: hiding them blanked those options in every bodygroup menu.
@@ -38,7 +39,8 @@ GROUPS = [(("backpack",), None, ["standard pack", "rucksack", "assault pack", "A
            ["backpack", "backpack_arc", "jetpack", "backpack_marine"]),
           (("helmet attachments II", "patrol cap", "headwear"), "headwear", ["none", "sun visor / patrol cap", "beret"],
            ["helmet_plate"]),
-          (("chest attachments I", "loadout"), "loadout", ["ARC gear", "tactical kit", "none", "none", "none"],
+          (("chest attachments I", "loadout"), "loadout",
+           ["ARC gear", "tactical kit", "tactical kit, no vest", "tactical kit, vest only", "none"],
            [])]
 # groups only relabelled: (group name, option names); the counts must match the model
 LABELS = [("model", ["body"]),

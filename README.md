@@ -129,17 +129,21 @@ For players' downloads (see above). Steam must be running for gmpublish.
   `KAMA_STRAP_*`), shown by the lua only with the ARC gear. Rebuild: `python tools/gear/build_gear.py`.
   Loadout selector: the body's "loadout" bodygroup (Jajoff's "chest attachments I", renamed by `patch_bodygroups.py`;
   its own meshes repointed to the `helmet_plate` skin slot, which is `$no_draw`): 0 = ARC gear, 1 = tactical kit (the
-  gear model below), 2-4 = none. With the ARC gear the kit is blanked. The "backpack" selector works with every
+  gear model below), 2 = tactical kit without the vest, 3 = tactical kit with only the vest (no belt, holster, thigh
+  pouch), 4 = none. With the ARC gear the kit is blanked. The "backpack" selector works with every
   loadout (see Pack choice below). Pre-patch model: `_backup_model/signalshock.pre_loadout.mdl`.
   Never hide `gunpouches`/`guns`/`ammo`/`armor_gunner` with `$no_draw`: Jajoff's "gunpouch R/L", "chest" 3 and
   "chest attachments II" options share them and would show nothing in bodygroup menus. `patch_bodygroups.py` also gives
   every option a readable name (`LABELS`; menus label options by submodel name, and blank ones show empty or not at
   all). Model before that: `_backup_model/signalshock.pre_bglabels.mdl`.
-  Per-piece toggles: `python tools/add_gear_selectors.py` (after `setup_addon.py`) appends bodygroups to the body model
-  whose options are all blank, so server bodygroupers and the Playermodel menu can reach the gear model's pieces:
-  "vest", "belt", "holster", "thigh pouch", "patch", "kama straps", "wrist computer" (0 = shown, 1 = none; the lua maps
-  them in `GEAR_TOGGLES`). Each piece still shows only with its loadout. The new bodyparts are appended to the .mdl and
-  all three .vtx files with no meshes, so the mesh tables are unchanged. Before: `_backup_model/signalshock.pre_gearselect.*`.
+  Extras selector: `python tools/add_gear_selectors.py` (after `setup_addon.py` and `patch_bodygroups.py`) appends one
+  bodygroup to the body model whose options are all blank, so server bodygroupers (Closetter) and the Playermodel menu
+  can turn off the small gear pieces: "extras" 0 = all, 1 = no shoulder patches, 2 = no wrist computer, 3 = no kama
+  straps, 4 = none (the lua maps them in `EXTRAS`). Each piece still shows only with its loadout. It used to be seven
+  on/off groups (vest, belt, holster, thigh pouch, patch, kama straps, wrist computer); condensed to keep the menus short:
+  the kit's big pieces moved into the loadout options. The bodypart is appended to the .mdl and all three .vtx files with
+  no meshes, so the mesh tables are unchanged. To change it, start from `_backup_model/signalshock.pre_gearselect.*`
+  (copy over the model files, run `patch_bodygroups.py`, then `add_gear_selectors.py`).
 - `helmet_preview.png` / `helmet_vs_reference.png` – checks of the current helmet.
 - `preview.png` – software render of the built textures.
 

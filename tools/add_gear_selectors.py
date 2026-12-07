@@ -1,17 +1,22 @@
-"""Add selector bodygroups for the gear pieces to the body model (safe to re-run).
+"""Add the "extras" selector bodygroup to the body model (safe to re-run).
 
 The gear (models/signalshock/signalshock_gear.mdl) is a separate client-side model bonemerged by the lua, so bodygroup
-menus that act on the player (server bodygroupers, the Playermodel menu) only see the body model's bodygroups. This adds
-one bodygroup per gear piece to the body model, every option blank (no meshes), purely as selectors:
-lua/autorun/client/signalshock_gear.lua reads them and shows or hides the matching gear bodygroup.
-    0 = shown (the default, so the look doesn't change), 1 = none
+menus that act on the player (server bodygroupers such as Closetter, the Playermodel menu) only see the body model's
+bodygroups. This adds one bodygroup to the body model, every option blank (no meshes), purely as a selector:
+lua/autorun/client/signalshock_gear.lua reads it and shows or hides the small gear pieces (EXTRAS there).
+    0 = all (the default, so the look doesn't change), 1 = no shoulder patches, 2 = no wrist computer,
+    3 = no kama straps, 4 = none
+The tactical kit's big pieces (vest / belt / holster / thigh pouch) are picked by the "loadout" options instead
+(patch_bodygroups.py), so the menus list one extra bodygroup, not one per piece.
 
 How: the new bodyparts and their blank submodels are appended to the end of the .mdl and of every .vtx (dx80, dx90,
 sw), and each file's bodypart table is rewritten at its end with the old entries (offsets recomputed) plus the new ones.
 Nothing else moves and no mesh, vertex or mesh id is added, so the mesh tables the engine sizes from the model stay as
 they are (see the warning in patch_bodygroups.py). Blank submodels are written the way studiomdl writes them: no
 meshes, vertex/tangent index = the running total, one LOD per .vtx LOD with no meshes. The checksum is unchanged.
-Run after setup_addon.py (it copies the model again); patch_bodygroups.py can run before or after.
+Run after setup_addon.py (it copies the model again); patch_bodygroups.py can run before or after. To change the
+selectors, start again from _backup_model/signalshock.pre_gearselect.* (copy it over the .mdl and .vtx files, run
+patch_bodygroups.py, then this): an already-added group is never replaced.
 usage: python tools/add_gear_selectors.py
 """
 import struct
@@ -20,14 +25,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASE = ROOT / "addon/models/signalshock/signalshock"
 VTX = ["dx80", "dx90", "sw"]
-# (body bodygroup, option names); the lua maps each to its gear bodygroup (GEAR_TOGGLES in signalshock_gear.lua)
-NEW = [("vest", ["vest", "none"]),
-       ("belt", ["belt", "none"]),
-       ("holster", ["holster", "none"]),
-       ("thigh pouch", ["thigh pouch", "none"]),
-       ("patch", ["shoulder patches", "none"]),
-       ("kama straps", ["kama straps", "none"]),
-       ("wrist computer", ["wrist computer", "none"])]
+# (body bodygroup, option names); the lua maps the options to gear pieces (EXTRAS in signalshock_gear.lua)
+NEW = [("extras", ["all", "no shoulder patches", "no wrist computer", "no kama straps", "none"])]
 MODEL_SIZE, VERT_SIZE, TANGENT_SIZE = 148, 48, 16
 
 

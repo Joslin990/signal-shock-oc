@@ -160,7 +160,7 @@ concommand.Add("ss_loadout", function(_, _, args) -- 0 = ARC gear, 1 = tactical 
 		end
 	end
 end)
--- ss_bg "<bodygroup name>" <value>: any body bodygroup by name, e.g. ss_bg vest 1, ss_bg "wrist computer" 1
+-- ss_bg "<bodygroup name>" <value>: any body bodygroup by name, e.g. ss_bg loadout 2, ss_bg extras 2
 concommand.Add("ss_bg", function(_, _, args)
 	for _, m in ipairs(models) do
 		if IsValid(m.ent) then

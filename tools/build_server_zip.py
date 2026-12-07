@@ -30,14 +30,14 @@ SERVER_INSTALL = """Signal Shock playermodel - server install
 6. Restart the server.
 
 Bodygroups (all set on the player, so any bodygroup menu, e.g. Closetter, can change them):
-    loadout        0 = ARC gear (default), 1 = tactical kit, 2-4 = none
+    loadout        0 = ARC gear (default), 1 = tactical kit, 2 = tactical kit without the vest,
+                   3 = tactical kit with only the vest, 4 = none
     backpack       0 = standard pack (ARC backpack with the ARC gear, rucksack with the tactical kit),
                    1 = rucksack, 2 = assault pack, 3 = ARC backpack, 4 = none  (every loadout)
     headwear       0 = none, 1 = sun visor (helmet on) / patrol cap (helmet off), 2 = beret (helmet off)
     helmet         0 = helmet, 1 = bare head;  hair: 0 = bald, 1-6 = styles
-    vest, belt, holster, thigh pouch, patch    0 = shown, 1 = none  (tactical kit pieces)
-    kama straps    0 = shown, 1 = none  (ARC gear)
-    wrist computer 0 = shown, 1 = none  (every loadout)
+    extras         0 = all, 1 = no shoulder patches (tactical kit), 2 = no wrist computer (every loadout),
+                   3 = no kama straps (ARC gear), 4 = none
     plus Jajoff's own pieces: helmet attachments I, cama, gunpouch R/L, chest, chest attachments II, pauldrons
 Skins: 0 = white, 1 = black.
 The gear is drawn on each player's own screen by lua/autorun/client/signalshock_gear.lua, so it needs this

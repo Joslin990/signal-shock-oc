@@ -35,7 +35,7 @@ local function run()
 		end
 		check(not blank, string.format("bodygroup %d '%s': %s", g.id, g.name, table.concat(opts, ", ")))
 	end
-	check(e:GetNumBodyGroups() == 22, "22 bodygroups (" .. e:GetNumBodyGroups() .. ")")
+	check(e:GetNumBodyGroups() == 16, "16 bodygroups (" .. e:GetNumBodyGroups() .. ")")
 
 	-- materials Jajoff's options share must draw; the selectors' material must not
 	for _, m in ipairs({ "gunpouches", "guns", "ammo", "armor_gunner", "helmet_plate" }) do
@@ -43,38 +43,43 @@ local function run()
 		check(nodraw == (m == "helmet_plate"), "material " .. m .. (nodraw and " is $no_draw" or " draws"))
 	end
 
-	-- every gear toggle in every loadout
+	-- every loadout with every extras option: loadout 0 = ARC gear, 1 = tactical kit, 2 = kit without the vest,
+	-- 3 = kit with only the vest, 4 = none; extras 0 = all, 1 = no patches, 2 = no wrist computer, 3 = no kama straps, 4 = none
 	local g = SignalShockGear.Attach(e)
-	local TOG = { belt = "belt", vest = "vest", holster = "holster", thighpouch = "thigh pouch", patch = "patch",
-		kamastraps = "kama straps", wristpad = "wrist computer" }
-	local KIT = { belt = true, vest = true, holster = true, thighpouch = true, patch = true }
-	for loadout = 0, 2 do
-		for piece, body in pairs(TOG) do
-			for t = 0, 1 do
-				for p2, b2 in pairs(TOG) do e:SetBodygroup(e:FindBodygroupByName(b2), 0) end
-				e:SetBodygroup(e:FindBodygroupByName("loadout"), loadout)
-				e:SetBodygroup(e:FindBodygroupByName(body), t)
-				SignalShockGear.Sync(e)
+	local KITS = { [1] = { belt = 1, vest = 1, holster = 1, thighpouch = 1, patch = 1 },
+		[2] = { belt = 1, holster = 1, thighpouch = 1, patch = 1 }, [3] = { vest = 1, patch = 1 } }
+	local HIDES = { patch = 1, wristpad = 2, kamastraps = 3 }
+	local PIECES = { "belt", "vest", "holster", "thighpouch", "patch", "kamastraps", "wristpad" }
+	for loadout = 0, 4 do
+		for extras = 0, 4 do
+			e:SetBodygroup(e:FindBodygroupByName("loadout"), loadout)
+			e:SetBodygroup(e:FindBodygroupByName("extras"), extras)
+			SignalShockGear.Sync(e)
+			local bad = {}
+			for _, piece in ipairs(PIECES) do
 				local v, n = bgval(g, piece)
+				local on = extras ~= 4 and extras ~= HIDES[piece]
 				local want
-				if KIT[piece] then want = (loadout == 1 and t == 0) and 0 or n - 1
-				elseif piece == "kamastraps" then want = (loadout == 0 and t == 0) and 0 or n - 1
-				else want = t == 1 and n - 1 or (loadout == 0 and 1 or 0) end
-				check(v == want, string.format("loadout %d, %s = %d -> gear %s = %s (want %s)", loadout, body, t, piece, tostring(v), want))
+				if piece == "kamastraps" then want = (loadout == 0 and on) and 0 or n - 1
+				elseif piece == "wristpad" then want = on and (loadout == 0 and 1 or 0) or n - 1
+				else want = (KITS[loadout] and KITS[loadout][piece] and (piece ~= "patch" or on)) and 0 or n - 1 end
+				if v ~= want then bad[#bad + 1] = string.format("%s = %s (want %s)", piece, tostring(v), want) end
 			end
+			check(#bad == 0, string.format("loadout %d, extras %d: gear pieces %s", loadout, extras,
+				#bad == 0 and "right" or table.concat(bad, ", ")))
 		end
 		check(IsValid(g.ARC) and g.ARC.SSOff == (loadout ~= 0), "loadout " .. loadout .. ": ARC gear " .. ((loadout == 0) and "shown" or "hidden"))
 	end
 	-- every backpack choice with every loadout: 0 = standard, 1 = rucksack, 2 = assault pack, 3 = ARC pack, 4 = none
-	for _, b2 in pairs(TOG) do e:SetBodygroup(e:FindBodygroupByName(b2), 0) end
+	e:SetBodygroup(e:FindBodygroupByName("extras"), 0)
 	local PACKNAME = { [1] = "rucksack", [2] = "assault pack", [3] = "ARC pack", [4] = "none" }
-	for loadout = 0, 2 do
+	for loadout = 0, 4 do
 		for pack = 0, 4 do
 			e:SetBodygroup(e:FindBodygroupByName("loadout"), loadout)
 			e:SetBodygroup(e:FindBodygroupByName("backpack"), pack)
 			SignalShockGear.Sync(e)
 			local choice = pack
-			if pack == 0 then choice = (loadout == 0 and 3) or (loadout == 1 and 1) or 4 end
+			if pack == 0 then choice = (loadout == 0 and 3) or (loadout <= 3 and 1) or 4 end
 			local gv, gn = bgval(g, "backpack")
 			local av = bgval(g.ARC, "backpack")
 			local kama = bgval(g.ARC, "cama")
@@ -90,26 +95,122 @@ local function run()
 	SignalShockGear.Detach(e)
 	e:Remove()
 
-	-- a bodygroup menu's preview (DModelPanel) gets the gear and follows its bodygroups
-	local f = vgui.Create("DFrame"); f:SetSize(300, 400); f:SetPos(10, 10); f:SetTitle("ss_selftest preview")
-	local mp = vgui.Create("DModelPanel", f); mp:Dock(FILL); mp:SetModel(BODY)
-	mp.Entity:SetBodygroup(mp.Entity:FindBodygroupByName("loadout"), 1)
-	mp.Entity:SetBodygroup(mp.Entity:FindBodygroupByName("vest"), 1)
-	timer.Simple(1, function()
+	-- bodygroup menu previews get the gear and follow their bodygroups: a DModelPanel (left) and a menu's own panel that
+	-- draws a NoDraw ClientsideModel itself with cam.Start3D + DrawModel, not built on DModelPanel (right, like Closetter's)
+	local f = vgui.Create("DFrame"); f:SetSize(620, 460); f:SetPos(10, 10); f:SetTitle("ss_selftest previews")
+	local mp = vgui.Create("DModelPanel", f); mp:Dock(LEFT); mp:SetWide(300); mp:SetModel(BODY)
+	mp.Entity:SetBodygroup(mp.Entity:FindBodygroupByName("loadout"), 2)     -- tactical kit without the vest
+	local cp = vgui.Create("DPanel", f); cp:Dock(FILL)
+	local ce = ClientsideModel(BODY, RENDERGROUP_OPAQUE); ce:SetNoDraw(true)
+	ce:SetBodygroup(ce:FindBodygroupByName("backpack"), 2)              -- ARC gear + assault pack
+	ce:ResetSequence(ce:LookupSequence("idle_all_01"))
+	function cp:Paint(w, h)
+		local x, y = self:LocalToScreen(0, 0)
+		cam.Start3D(Vector(110, 40, 50), Angle(5, 200, 0), 40, x, y, w, h)
+			render.SuppressEngineLighting(true)
+			render.ResetModelLighting(0.7, 0.7, 0.7)
+			ce:DrawModel()
+			render.SuppressEngineLighting(false)
+		cam.End3D()
+	end
+	function cp:OnRemove() if IsValid(ce) then ce:Remove() end end
+	timer.Simple(1.5, function()
 		local pe = IsValid(mp) and mp.Entity
 		local pg = IsValid(pe) and SignalShockGear.Get(pe)
-		check(IsValid(pg), "preview panel: gear attached")
+		check(IsValid(pg), "DModelPanel preview: gear attached")
 		if IsValid(pg) then
 			local v, n = bgval(pg, "vest"); local b = bgval(pg, "belt")
-			check(v == n - 1 and b == 0, "preview panel: tactical kit with vest off (vest " .. tostring(v) .. ", belt " .. tostring(b) .. ")")
+			check(v == n - 1 and b == 0, "DModelPanel preview: tactical kit with vest off (vest " .. tostring(v) .. ", belt " .. tostring(b) .. ")")
 		end
-		f:Remove()
+		local cg = SignalShockGear.Get(ce)
+		check(IsValid(cg), "custom panel preview: gear attached")
+		if IsValid(cg) then
+			local p = bgval(cg, "backpack")
+			check(p == 1 and IsValid(cg.ARC) and not cg.ARC.SSOff, "custom panel preview: ARC gear + assault pack (gear pack " .. tostring(p) .. ")")
+		end
+		hook.Add("PostRender", "ss_selftest_shot", function()             -- data/ss_selftest.jpg: both previews
+			hook.Remove("PostRender", "ss_selftest_shot")
+			file.Write("ss_selftest.jpg", render.Capture({ format = "jpeg", quality = 90, x = 0, y = 0, w = 640, h = 480 }))
+			-- the gear really draws in a preview (not just its bodygroups set): pixels covered by a NoDraw entity drawn
+			-- with ent:DrawModel() (body + gear) vs the body alone, per loadout
+			local e = ClientsideModel(BODY, RENDERGROUP_OPAQUE); e:SetNoDraw(true)
+			e:ResetSequence(e:LookupSequence("idle_all_01"))
+			local rt = GetRenderTarget("ss_selftest_px", 256, 256)
+			local function covered(draw)
+				render.PushRenderTarget(rt)
+				render.Clear(0, 0, 0, 255, true, true)
+				cam.Start3D(Vector(110, 0, 40), Angle(5, 180, 0), 40, 0, 0, 256, 256)
+					render.SuppressEngineLighting(true)
+					render.ResetModelLighting(1, 1, 1)
+					draw()
+					render.SuppressEngineLighting(false)
+				cam.End3D()
+				render.CapturePixels()
+				local n = 0
+				for x = 0, 255, 2 do for y = 0, 255, 2 do
+					local r, gg, b = render.ReadPixel(x, y)
+					if r + gg + b > 0 then n = n + 1 end
+				end end
+				render.PopRenderTarget()
+				return n
+			end
+			for loadout = 0, 1 do
+				e:SetBodygroup(e:FindBodygroupByName("loadout"), loadout)
+				local body = covered(function() SignalShockGear.OrigDrawModel(e) end)
+				local all = covered(function() e:DrawModel() end)
+				check(all > body * 1.03, string.format("preview draws the gear, loadout %d (%d px with gear, %d body only)", loadout, all, body))
+			end
+			SignalShockGear.Detach(e); e:Remove()
+		end)
 		timer.Simple(0.5, function()
-			check(not (pe and IsValid(SignalShockGear.Get(pe))), "preview panel closed: gear removed")
-			finish()
+			f:Remove()
+			timer.Simple(0.5, function()
+				check(not (pe and IsValid(SignalShockGear.Get(pe))), "DModelPanel preview closed: gear removed")
+				check(not IsValid(SignalShockGear.Get(ce)), "custom panel preview closed: gear removed")
+				finish()
+			end)
 		end)
 	end)
 end
+
+-- custom (non-DModelPanel) preview panel close up, on request: garrysmod/data/ss_preview_run.txt holds
+-- "<yaw> <bodygroup>=<v> ..." (yaw 200 = front, 20 = back); writes data/ss_preview.jpg
+local function previewShot(spec)
+	local args = string.Explode(" ", string.Trim(spec))
+	local yaw = tonumber(args[1]) or 200
+	local f = vgui.Create("DFrame"); f:SetSize(700, 700); f:SetPos(0, 0); f:SetTitle("ss preview")
+	local cp = vgui.Create("DPanel", f); cp:Dock(FILL)
+	local ce = ClientsideModel(BODY, RENDERGROUP_OPAQUE); ce:SetNoDraw(true)
+	for i = 2, #args do
+		local k, v = string.match(args[i], "^(.-)=(%d+)$")
+		if k == "skin" then ce:SetSkin(tonumber(v)) elseif k then ce:SetBodygroup(ce:FindBodygroupByName(string.Replace(k, "_", " ")), tonumber(v)) end
+	end
+	ce:ResetSequence(ce:LookupSequence("idle_all_01"))
+	local fwd = Angle(0, yaw, 0):Forward()
+	function cp:Paint(w, h)
+		local x, y = self:LocalToScreen(0, 0)
+		cam.Start3D(Vector(0, 0, 40) - fwd * 95, Angle(0, yaw, 0), 50, x, y, w, h)
+			render.SuppressEngineLighting(true)
+			render.ResetModelLighting(0.8, 0.8, 0.8)
+			ce:DrawModel()
+			render.SuppressEngineLighting(false)
+		cam.End3D()
+	end
+	function cp:OnRemove() if IsValid(ce) then ce:Remove() end end
+	timer.Simple(1, function()
+		hook.Add("PostRender", "ss_preview_shot", function()
+			hook.Remove("PostRender", "ss_preview_shot")
+			file.Write("ss_preview.jpg", render.Capture({ format = "jpeg", quality = 90, x = 0, y = 0, w = 700, h = 700 }))
+			timer.Simple(0.2, function() if IsValid(f) then f:Remove() end end)
+		end)
+	end)
+end
+timer.Create("ss_preview_trigger", 1, 0, function()
+	if file.Exists("ss_preview_run.txt", "DATA") then
+		local s = file.Read("ss_preview_run.txt", "DATA") or ""
+		file.Delete("ss_preview_run.txt"); previewShot(s)
+	end
+end)
 
 concommand.Add("ss_selftest", run)
 hook.Add("InitPostEntity", "ss_selftest", function() timer.Simple(12, run) end)
