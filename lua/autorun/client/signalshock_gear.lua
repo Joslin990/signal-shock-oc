@@ -112,19 +112,27 @@ restoreHair = function(ent)                            -- undo every sub-materia
 end
 
 -- Loadout (body bodygroup "loadout", Jajoff's "chest attachments I" renamed by tools/patch_bodygroups.py):
--- 0 = ARC gear (the default), 1 = tactical kit, 2+ = none. With the ARC gear the kit's pieces are blanked (the gear's
--- crossed kama straps are worn instead). The "backpack" selector works with every loadout (PACK_* below), and so does
--- the headwear.
+-- 0 = ARC gear (the default), 1 = tactical kit, 2 = tactical kit without the vest, 3 = tactical kit with only the vest,
+-- 4 = none. With the ARC gear the kit's pieces are blanked (the gear's crossed kama straps are worn instead). The
+-- "backpack" selector works with every loadout (PACK_* below), and so does the headwear.
+local LOADOUT_ARC = 0
 local KIT = { "belt", "vest", "holster", "thighpouch", "patch" }
--- Per-piece toggles: body bodygroups added by tools/add_gear_selectors.py (all blank, selectors only) so bodygroup menus
--- acting on the player can turn each gear piece off: 0 = shown (default), 1 = none. Gear bodygroup -> body bodygroup.
--- Each piece still shows only with its loadout (kit pieces: tactical kit, kama straps: ARC gear, wrist computer: any).
-local GEAR_TOGGLES = { belt = "belt", vest = "vest", holster = "holster", thighpouch = "thigh pouch", patch = "patch",
-	kamastraps = "kama straps", wristpad = "wrist computer" }
+local KIT_PIECES = {                                   -- tactical loadouts -> the gear pieces they wear
+	[1] = { belt = true, vest = true, holster = true, thighpouch = true, patch = true },
+	[2] = { belt = true, holster = true, thighpouch = true, patch = true },
+	[3] = { vest = true, patch = true },
+}
+-- Extras (body bodygroup "extras", added by tools/add_gear_selectors.py: blank options, a selector only) turn the small
+-- pieces off: 0 = all, 1 = no shoulder patches, 2 = no wrist computer, 3 = no kama straps, 4 = none. Each piece still
+-- shows only with its loadout (patches: tactical kit, kama straps: ARC gear, wrist computer: any).
+local EXTRAS = { patch = 1, wristpad = 2, kamastraps = 3 }   -- gear piece -> the "extras" option that hides it
+local EXTRAS_NONE = 4
 
-local function pieceOn(ent, piece)                     -- the wearer's toggle for a gear piece (missing = on)
-	local bg = ent:FindBodygroupByName(GEAR_TOGGLES[piece])
-	return bg < 0 or ent:GetBodygroup(bg) == 0
+local function pieceOn(ent, piece)                     -- the wearer's extras choice for a piece (no selector = on)
+	local bg = ent:FindBodygroupByName("extras")
+	if bg < 0 then return true end
+	local v = ent:GetBodygroup(bg)
+	return v ~= EXTRAS_NONE and v ~= EXTRAS[piece]
 end
 -- wrist computer: worn with every loadout; 0 = fitted to the bare forearm, 1 = over the ARC gauntlet
 local WRIST_BODY, WRIST_ARC = 0, 1
@@ -162,17 +170,20 @@ local function syncBodygroups(ent, g)
 	local loadout = lb >= 0 and ent:GetBodygroup(lb) or 1
 	local src = ent:FindBodygroupByName("backpack")
 	local pack = src >= 0 and ent:GetBodygroup(src) or 0
-	for _, name in ipairs(KIT) do setGroup(g, name, (loadout == 1 and pieceOn(ent, name)) and 0 or "blank") end
-	setGroup(g, "kamastraps", (loadout == 0 and pieceOn(ent, "kamastraps")) and 0 or "blank")   -- straps over the ARC kama
-	setGroup(g, "wristpad", not pieceOn(ent, "wristpad") and "blank" or loadout == 0 and WRIST_ARC or WRIST_BODY)
+	local kit = KIT_PIECES[loadout]                      -- nil: not a tactical loadout
+	for _, name in ipairs(KIT) do
+		setGroup(g, name, (kit and kit[name] and (name ~= "patch" or pieceOn(ent, "patch"))) and 0 or "blank")
+	end
+	setGroup(g, "kamastraps", (loadout == LOADOUT_ARC and pieceOn(ent, "kamastraps")) and 0 or "blank")   -- over the ARC kama
+	setGroup(g, "wristpad", not pieceOn(ent, "wristpad") and "blank" or loadout == LOADOUT_ARC and WRIST_ARC or WRIST_BODY)
 	local choice = pack                                 -- the pack worn, with every loadout (see PACK_* above)
-	if choice == PACK_STANDARD then choice = (loadout == 0 and PACK_ARC) or (loadout == 1 and PACK_RUCKSACK) or PACK_NONE end
+	if choice == PACK_STANDARD then choice = (loadout == LOADOUT_ARC and PACK_ARC) or (kit and PACK_RUCKSACK) or PACK_NONE end
 	setGroup(g, "backpack", (choice == PACK_RUCKSACK and 0) or (choice == PACK_ASSAULT and 1) or "blank")
 	local a = g.ARC
 	if IsValid(a) then
 		local arcPack = choice == PACK_ARC
-		a.SSOff = loadout ~= 0 and not arcPack
-		local packOnly = loadout ~= 0                   -- other loadouts: only the ARC model's backpack shows
+		a.SSOff = loadout ~= LOADOUT_ARC and not arcPack
+		local packOnly = loadout ~= LOADOUT_ARC                 -- other loadouts: only the ARC model's backpack shows
 		for _, grp in ipairs(arcGroups(a)) do
 			local v
 			if grp.name == "backpack" then v = arcPack and ARC_PACK_ON or ARC_PACK_OFF
@@ -195,18 +206,29 @@ local function syncBodygroups(ent, g)
 	setHidden(ent, "shade", h >= 0 and ent:GetBodygroup(h) == 1)        -- helmet off: no sun visor
 end
 
--- Model panel previews (bodygroup menus, the Playermodel menu): a DModelPanel's entity is a NoDraw clientside model the
--- panel draws itself, so the gear (hidden with a NoDraw parent) never showed there and changing the loadout, pack,
--- headwear or a gear toggle changed nothing in the preview. Every panel built on DModelPanel copies its functions from
--- the control table when created, so wrapping DrawModel here covers them (unless a panel overrides DrawModel): with the
--- Signal Shock model, the gear is synced to the panel entity's bodygroups and drawn right after it, inside the panel's
--- view and scissor. The panel entity is removed with the panel; the Think loop then removes its gear.
+-- Previews (bodygroup menus such as Closetter, the Playermodel menu, any panel or entity that draws the model from lua):
+-- a preview's entity is a NoDraw clientside model that the menu draws itself with ent:DrawModel(), so the gear (hidden
+-- with a NoDraw parent) never showed there and changing the loadout, pack, headwear or extras changed nothing in
+-- the preview. Entity.DrawModel is wrapped below, so it doesn't matter how a menu builds its panel: whenever lua draws a
+-- non-player entity with the Signal Shock model, the gear is synced to that entity's bodygroups and drawn right after
+-- it, in the same view, lighting and scissor. Players are drawn by the engine with their gear attached, so they're
+-- skipped. The preview entity is removed with its menu; the Think loop then removes its gear.
+-- ForceDraw: a lua DrawModel call runs the entity's RenderOverride, and the gear's skips drawing when its parent is
+-- hidden, which a preview entity always is (NoDraw), so without it the preview drew no gear at all.
+local function forceDraw(e)
+	e.ForceDraw = true
+	local ok, err = pcall(e.DrawModel, e)
+	e.ForceDraw = nil
+	if not ok then error(err, 0) end
+end
+
 local function drawPanelGear(ent)
 	local g = SignalShockGear.Attach(ent)
 	if not IsValid(g) then return end
+	ent.SSPreview = true                                 -- drawn by a menu: no world lights for it (Think loop)
 	syncBodygroups(ent, g)
-	g:DrawModel()
-	if IsValid(g.ARC) and not g.ARC.SSOff then g.ARC:DrawModel() end
+	forceDraw(g)
+	if IsValid(g.ARC) and not g.ARC.SSOff then forceDraw(g.ARC) end
 end
 
 function SignalShockGear.Get(ent) return attached[ent] end          -- the entity's gear model, if attached
@@ -216,30 +238,25 @@ function SignalShockGear.Sync(ent)                                   -- apply th
 	return g
 end
 
-local origPanelDraw
-local function panelDrawModel(self, ...)
-	local ent = self.Entity
-	if not (IsValid(ent) and string.lower(ent:GetModel() or "") == BODY) then return origPanelDraw(self, ...) end
-	local post = self.PostDrawModel
-	self.PostDrawModel = function(s, e, ...)
-		drawPanelGear(e)
-		return post(s, e, ...)
+-- Entity.DrawModel wrapper (see drawPanelGear above). Cheap for every other model: one cached table lookup by model path.
+-- The original is kept across lua refreshes (SignalShockGear.OrigDrawModel), so refreshing never wraps the wrapper.
+local ENTITY = FindMetaTable("Entity")
+SignalShockGear.OrigDrawModel = SignalShockGear.OrigDrawModel or ENTITY.DrawModel
+local origDrawModel = SignalShockGear.OrigDrawModel
+local isBody = setmetatable({}, { __index = function(t, m) local v = string.lower(m) == BODY; t[m] = v; return v end })
+local inGear = false
+ENTITY.DrawModel = function(self, ...)
+	local r = origDrawModel(self, ...)
+	if inGear then return r end
+	local m = self:GetModel()
+	if m and isBody[m] and not self:IsPlayer() then
+		inGear = true
+		local ok, err = pcall(drawPanelGear, self)
+		inGear = false
+		if not ok then ErrorNoHalt(tostring(err) .. " (Signal Shock preview gear)\n") end
 	end
-	local ok, err = pcall(origPanelDraw, self, ...)
-	self.PostDrawModel = post
-	if not ok then ErrorNoHalt(tostring(err) .. " (Signal Shock model panel)\n") end
+	return r
 end
-
--- The engine registers the derma controls itself (not necessarily before this file runs, and again on a lua refresh),
--- so this is checked every frame from the Think hook: one table lookup and comparison.
-local function wrapModelPanel()
-	local mp = vgui.GetControlTable("DModelPanel")
-	if mp and mp.DrawModel ~= panelDrawModel then
-		origPanelDraw = mp.DrawModel
-		mp.DrawModel = panelDrawModel
-	end
-end
-wrapModelPanel()
 
 -- Wrist computer (gear bodygroup "wristpad") on the right forearm: its screen is self-illuminated in the material, and
 -- this makes it a light source too: a projected light (soft wide cone, like a screen's glow) shines from the gear's
@@ -352,7 +369,6 @@ local function lightId(ent)
 end
 
 hook.Add("Think", "SignalShockGear", function()
-	wrapModelPanel()
 	for _, ply in ipairs(player.GetAll()) do
 		local want = string.lower(ply:GetModel() or "") == BODY
 		if want then SignalShockGear.Attach(ply) elseif attached[ply] then SignalShockGear.Detach(ply) end
@@ -365,8 +381,10 @@ hook.Add("Think", "SignalShockGear", function()
 			SignalShockGear.Detach(ent)
 		elseif IsValid(g) then
 			syncBodygroups(ent, g)
-			screenLight(ent, g)
-			visorLight(ent, lightId(ent))
+			if ent.SSPreview then screenLightOff(g) else
+				screenLight(ent, g)
+				visorLight(ent, lightId(ent))
+			end
 		end
 	end
 end)
